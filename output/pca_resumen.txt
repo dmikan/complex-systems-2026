@@ -1,0 +1,49 @@
+=== Resumen Análisis PCA — SC2022_RMSPO_CEM_V1 ===
+Sectores censales analizados: 45,975
+Variables numéricas activas: 233
+Componentes calculados: 233
+
+Varianza explicada (Primeros 10 componentes):
+   PC1:  36.89% (acumulado:  36.89%, λ=85.956)
+   PC2:   8.68% (acumulado:  45.57%, λ=20.233)
+   PC3:   3.59% (acumulado:  49.16%, λ=8.362)
+   PC4:   3.01% (acumulado:  52.17%, λ=7.012)
+   PC5:   2.92% (acumulado:  55.09%, λ=6.798)
+   PC6:   2.35% (acumulado:  57.44%, λ=5.472)
+   PC7:   1.80% (acumulado:  59.24%, λ=4.189)
+   PC8:   1.72% (acumulado:  60.96%, λ=4.015)
+   PC9:   1.61% (acumulado:  62.57%, λ=3.747)
+  PC10:   1.45% (acumulado:  64.01%, λ=3.368)
+Componentes necesarios para 80% de varianza: 37
+Componentes necesarios para 90% de varianza: 63
+Componentes necesarios para 95% de varianza: 84
+
+Top 8 variables por magnitud de carga en PC1:
+     v0001 (+0.1072): Total de pessoas
+    V01006 (+0.1072): Quantidade de moradores
+    V00070 (+0.1071): Domicílios Particulares Permanentes Ocupados, Quantidade de moradores
+    V00005 (+0.1071): Domicílios Particulares Permanentes Ocupados, Quantidade de moradores
+    V01008 (+0.1067): Sexo feminino
+    V00011 (+0.1067): Domicílios Particulares Permanentes Ocupados, Pessoas de sexo masculino no domicílio
+    V00014 (+0.1066): Domicílios Particulares Permanentes Ocupados, Pessoas de sexo feminino no domicílio
+    V01007 (+0.1066): Sexo masculino
+
+Top 8 variables por magnitud de carga en PC2:
+    V01332 (+0.1533): Cor ou raça da pessoa responsável pelo domicílio é branca
+    V01041 (+0.1519): 70 anos ou mais
+    V00760 (+0.1519): Pessoas alfabetizadas, 80 anos ou mais
+    V00759 (+0.1513): Pessoas alfabetizadas, 70 a 79 anos
+    V01030 (+0.1505): Sexo feminino, 70 anos ou mais
+    V01337 (+0.1505): Cor ou raça da pessoa responsável pelo domicílio é branca, Sexo da pessoa responsável pelo domicílio é masculino
+    V00902 (+0.1456): 15 anos ou mais, Cor ou raça é branca, Morador sabe ler e escrever
+    V01338 (+0.1375): Cor ou raça da pessoa responsável pelo domicílio é branca, Sexo da pessoa responsável pelo domicílio é feminino
+
+Top 8 variables por magnitud de carga en PC3:
+    V05011 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com bueiro - Não declarado - Domicílio em setor escolhido para aplicação do entorno
+    V05023 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com calçada - Não declarado - Domicílio em setor escolhido para aplicação do entorno
+    V05014 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com iluminação pública - Não declarado - Domicílio em setor escolhido para aplicação do entorno
+    V05020 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com via sinalizada para bicicleta - Não declarado - Domicílio em setor escolhido para aplicação do entorno
+    V05017 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com ponto de ônibus - Não declarado - Domicílio em setor escolhido para aplicação do entorno
+    V05008 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com via pavimentada - Não declarado - Domicílio em setor escolhido para aplicação do entorno
+    V05034 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com arborização - Saltado - Domicílio em setor escolhido para aplicação do entorno
+    V05005 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com circulação da via - Saltado - Domicílio em setor escolhido para aplicação do entorno
