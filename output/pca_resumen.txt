@@ -1,24 +1,24 @@
-=== Resumen Análisis PCA — SC2022_RMSPO_CEM_V1 ===
-Sectores censales analizados: 45,975
-Variables numéricas activas: 233
-Componentes calculados: 233
+=== PCA Analysis Summary — SC2022_RMSPO_CEM_V1 ===
+Census tracts analyzed: 45,975
+Active numeric variables: 233
+Components computed: 233
 
-Varianza explicada (Primeros 10 componentes):
-   PC1:  36.89% (acumulado:  36.89%, λ=85.956)
-   PC2:   8.68% (acumulado:  45.57%, λ=20.233)
-   PC3:   3.59% (acumulado:  49.16%, λ=8.362)
-   PC4:   3.01% (acumulado:  52.17%, λ=7.012)
-   PC5:   2.92% (acumulado:  55.09%, λ=6.798)
-   PC6:   2.35% (acumulado:  57.44%, λ=5.472)
-   PC7:   1.80% (acumulado:  59.24%, λ=4.189)
-   PC8:   1.72% (acumulado:  60.96%, λ=4.015)
-   PC9:   1.61% (acumulado:  62.57%, λ=3.747)
-  PC10:   1.45% (acumulado:  64.01%, λ=3.368)
-Componentes necesarios para 80% de varianza: 37
-Componentes necesarios para 90% de varianza: 63
-Componentes necesarios para 95% de varianza: 84
+Explained variance (Top 10 components):
+   PC1:  36.89% (cumulative:  36.89%, λ=85.956)
+   PC2:   8.68% (cumulative:  45.57%, λ=20.233)
+   PC3:   3.59% (cumulative:  49.16%, λ=8.362)
+   PC4:   3.01% (cumulative:  52.17%, λ=7.012)
+   PC5:   2.92% (cumulative:  55.09%, λ=6.798)
+   PC6:   2.35% (cumulative:  57.44%, λ=5.472)
+   PC7:   1.80% (cumulative:  59.24%, λ=4.189)
+   PC8:   1.72% (cumulative:  60.96%, λ=4.015)
+   PC9:   1.61% (cumulative:  62.57%, λ=3.747)
+  PC10:   1.45% (cumulative:  64.01%, λ=3.368)
+Components needed for 80% variance: 37
+Components needed for 90% variance: 63
+Components needed for 95% variance: 84
 
-Top 8 variables por magnitud de carga en PC1:
+Top 8 variables by loading magnitude in PC1:
      v0001 (+0.1072): Total de pessoas
     V01006 (+0.1072): Quantidade de moradores
     V00070 (+0.1071): Domicílios Particulares Permanentes Ocupados, Quantidade de moradores
@@ -28,7 +28,7 @@ Top 8 variables por magnitud de carga en PC1:
     V00014 (+0.1066): Domicílios Particulares Permanentes Ocupados, Pessoas de sexo feminino no domicílio
     V01007 (+0.1066): Sexo masculino
 
-Top 8 variables por magnitud de carga en PC2:
+Top 8 variables by loading magnitude in PC2:
     V01332 (+0.1533): Cor ou raça da pessoa responsável pelo domicílio é branca
     V01041 (+0.1519): 70 anos ou mais
     V00760 (+0.1519): Pessoas alfabetizadas, 80 anos ou mais
@@ -38,7 +38,7 @@ Top 8 variables por magnitud de carga en PC2:
     V00902 (+0.1456): 15 anos ou mais, Cor ou raça é branca, Morador sabe ler e escrever
     V01338 (+0.1375): Cor ou raça da pessoa responsável pelo domicílio é branca, Sexo da pessoa responsável pelo domicílio é feminino
 
-Top 8 variables por magnitud de carga en PC3:
+Top 8 variables by loading magnitude in PC3:
     V05011 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com bueiro - Não declarado - Domicílio em setor escolhido para aplicação do entorno
     V05023 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com calçada - Não declarado - Domicílio em setor escolhido para aplicação do entorno
     V05014 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com iluminação pública - Não declarado - Domicílio em setor escolhido para aplicação do entorno

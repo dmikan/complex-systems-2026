@@ -1,6 +1,6 @@
 ---
-title: "Muestreador de Gibbs: Relación entre Ingreso y Alfabetización (Censo 2022 RMSPO)"
-subtitle: "Segunda parte: Simulación Bayesiana en R"
+title: "Gibbs Sampler: Relationship Between Income and Literacy (2022 Census RMSPO)"
+subtitle: "Part Two: Bayesian Simulation in R"
 date: "`r Sys.Date()`"
 output:
   html_document:
@@ -91,7 +91,7 @@ knitr::opts_chunk$set(
   dev.args = list(bg = "#0F172A")
 )
 
-# Configuración visual de modo oscuro para gráficos base R
+# Dark-mode visual configuration for base R plots
 par_dark <- function(mfrow = c(1, 1), mar = c(3.2, 3.2, 2.0, 0.8), mgp = c(1.8, 0.7, 0)) {
   par(
     mfrow = mfrow,
@@ -108,65 +108,65 @@ par_dark <- function(mfrow = c(1, 1), mar = c(3.2, 3.2, 2.0, 0.8), mgp = c(1.8, 
 }
 ```
 
-# Introducción
+# Introduction
 
-En esta segunda parte del análisis sobre los sectores censales de la Región Metropolitana de São Paulo (`SC2022_RMSPO_CEM_V1.xlsx`, Censo Demográfico 2022), se implementa un **muestreador de Gibbs** (*Gibbs sampler*) en `R` para estudiar de manera bayesiana la relación entre dos variables socioeconómicas clave:
+In this second part of the analysis on census tracts of the Metropolitan Region of São Paulo (`SC2022_RMSPO_CEM_V1.xlsx`, 2022 Demographic Census), a **Gibbs sampler** is implemented in `R` to study, from a Bayesian perspective, the relationship between two key socioeconomic variables:
 
-1. **Variable respuesta ($y_i$):** Logaritmo natural del ingreso nominal promedio mensual de las personas responsables con ingresos en domicilios particulares permanentes ocupados (`V06004`), es decir, $y_i = \log(\text{Ingreso}_i)$.
-2. **Variable explicativa ($x_i$):** Tasa de alfabetización de la población de 15 años o más (en porcentaje), construida a partir de los conteos de residentes de 15 años o más que saben leer y escribir (`V00900`) y que no saben leer y escribir (`V00901`):
+1. **Response variable ($y_i$):** Natural logarithm of the mean nominal monthly income of responsible persons with income in occupied permanent private households (`V06004`), i.e., $y_i = \log(\text{Income}_i)$.
+2. **Explanatory variable ($x_i$):** Literacy rate of the population aged 15 or older (in percentage), constructed from the counts of residents aged 15+ who can read and write (`V00900`) and who cannot read and write (`V00901`):
 $$
 x_i = 100 \times \frac{\text{V00900}_i}{\text{V00900}_i + \text{V00901}_i} \in [0, 100].
 $$
 
-## ¿Se debe usar el mismo modelo Normal–Gamma Inverso?
+## Should we use the same Normal–Inverse-Gamma model?
 
-En el documento de referencia (`07-muestreador_de_Gibbs.Rmd`), el modelo **Normal–Gamma Inverso semi-conjugado** se formula para una **única** variable continua $y_i \mid \theta, \sigma^2 \overset{\text{iid}}{\sim} \textsf{N}(\theta, \sigma^2)$, con previa $\theta \sim \textsf{N}(\mu_0, \tau_0^2)$ y $\sigma^2 \sim \textsf{GI}(\nu_0/2, \, \nu_0\sigma_0^2/2)$. Ese modelo univariado permite estimar la media poblacional $\theta$ y la varianza $\sigma^2$ de una sola variable, pero no captura la relación entre dos variables.
+In the reference document (`07-muestreador_de_Gibbs.Rmd`), the **semi-conjugate Normal–Inverse-Gamma** model is formulated for a **single** continuous variable $y_i \mid \theta, \sigma^2 \overset{\text{iid}}{\sim} \textsf{N}(\theta, \sigma^2)$, with priors $\theta \sim \textsf{N}(\mu_0, \tau_0^2)$ and $\sigma^2 \sim \textsf{IG}(\nu_0/2, \, \nu_0\sigma_0^2/2)$. That univariate model estimates the population mean $\theta$ and variance $\sigma^2$ of one variable, but does not capture the relationship between two variables.
 
-Para modelar la relación entre $\log(\text{Ingreso}_i)$ y la $\text{Tasa de Alfabetización}_i$, la extensión directa y natural de ese mismo enfoque es el **modelo de regresión lineal bayesiana Normal–Gamma Inverso con previa semi-conjugada**, donde la media constante $\theta$ se reemplaza por el predictor lineal $\eta_i = \beta_0 + \beta_1 x_i$:
+To model the relationship between $\log(\text{Income}_i)$ and $\text{Literacy Rate}_i$, the direct and natural extension of that exact framework is the **Bayesian simple linear regression Normal–Inverse-Gamma model with a semi-conjugate prior**, replacing the constant mean $\theta$ with the linear predictor $\eta_i = \beta_0 + \beta_1 x_i$:
 $$
 \begin{aligned}
     y_i \mid \beta_0, \beta_1, \sigma^2, x_i &\overset{\text{ind}}{\sim} \textsf{N}(\beta_0 + \beta_1 x_i, \, \sigma^2), \qquad i = 1, \dots, n, \\
     (\boldsymbol{\beta}, \sigma^2) &\sim p(\boldsymbol{\beta}, \sigma^2),
 \end{aligned}
 $$
-donde $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top \in \mathbb{R}^2$ contiene el intercepto ($\beta_0$) y la pendiente ($\beta_1$), y $\sigma^2 \in \mathbb{R}^+$ es la varianza del error, de modo que el espacio parametral es $\Theta = \mathbb{R}^2 \times \mathbb{R}^+$.
+where $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top \in \mathbb{R}^2$ contains the intercept ($\beta_0$) and slope ($\beta_1$), and $\sigma^2 \in \mathbb{R}^+$ is the error variance, so the parameter space is $\Theta = \mathbb{R}^2 \times \mathbb{R}^+$.
 
-En forma matricial, definiendo $\boldsymbol{y} = (y_1, \dots, y_n)^\top$ y la matriz de diseño $\mathbf{X} = [\mathbf{1}_n, \, \boldsymbol{x}] \in \mathbb{R}^{n \times 2}$, la verosimilitud del modelo se expresa como:
+In matrix form, letting $\boldsymbol{y} = (y_1, \dots, y_n)^\top$ and defining the design matrix $\mathbf{X} = [\mathbf{1}_n, \, \boldsymbol{x}] \in \mathbb{R}^{n \times 2}$, the likelihood is:
 $$
 \boldsymbol{y} \mid \boldsymbol{\beta}, \sigma^2, \mathbf{X} \sim \textsf{N}_n\left(\mathbf{X}\boldsymbol{\beta}, \, \sigma^2 \mathbf{I}_n\right).
 $$
 
-Siguiendo la formulación **semi-conjugada** (previas independientes entre localización y escala), especificamos el estado de información previo sobre $\boldsymbol{\beta}$ de manera **independiente** de $\sigma^2$, de modo que $p(\boldsymbol{\beta}, \sigma^2) = p(\boldsymbol{\beta})\,p(\sigma^2)$, donde:
+Following the **semi-conjugate** formulation (independent priors between location and scale), we specify prior information about $\boldsymbol{\beta}$ **independently** of $\sigma^2$, so that $p(\boldsymbol{\beta}, \sigma^2) = p(\boldsymbol{\beta})\,p(\sigma^2)$, where:
 $$
 \boldsymbol{\beta} \sim \textsf{N}_2(\boldsymbol{\mu}_0, \mathbf{\Sigma}_0)
-\qquad\text{y}\qquad
-\sigma^2 \sim \textsf{GI}\left(\frac{\nu_0}{2}, \, \frac{\nu_0 \sigma_0^2}{2}\right),
+\qquad\text{and}\qquad
+\sigma^2 \sim \textsf{IG}\left(\frac{\nu_0}{2}, \, \frac{\nu_0 \sigma_0^2}{2}\right),
 $$
-siendo $\boldsymbol{\mu}_0 = (\mu_{\beta_0}, \mu_{\beta_1})^\top$, $\mathbf{\Sigma}_0 = \operatorname{diag}(\tau_{\beta_0}^2, \tau_{\beta_1}^2)$, $\nu_0$ y $\sigma_0^2$ los hiperparámetros del modelo.
+with hyperparameters $\boldsymbol{\mu}_0 = (\mu_{\beta_0}, \mu_{\beta_1})^\top$, $\mathbf{\Sigma}_0 = \operatorname{diag}(\tau_{\beta_0}^2, \tau_{\beta_1}^2)$, $\nu_0$, and $\sigma_0^2$.
 
-Al igual que en el caso univariado:
+Just as in the univariate case:
 
-- Esta formulación es **flexible**, ya que **no impone una restricción de dependencia previa** entre $\boldsymbol{\beta}$ y $\sigma^2$ (a diferencia de la previa conjugada estándar $\boldsymbol{\beta} \mid \sigma^2 \sim \textsf{N}_2(\boldsymbol{\mu}_0, \sigma^2 \mathbf{V}_0)$, donde la covarianza previa de los coeficientes es proporcional a $\sigma^2$).
-- Como consecuencia de esa independencia previa, la distribución posterior conjunta $p(\boldsymbol{\beta}, \sigma^2 \mid \boldsymbol{y}, \mathbf{X})$ no corresponde a una familia estándar cerrada, pero sus **distribuciones condicionales completas** sí tienen formas analíticas conocidas, lo que hace ideal el uso del **muestreador de Gibbs**.
+- This formulation is **flexible** because it **does not impose a prior dependence constraint** between $\boldsymbol{\beta}$ and $\sigma^2$ (unlike the standard conjugate prior $\boldsymbol{\beta} \mid \sigma^2 \sim \textsf{N}_2(\boldsymbol{\mu}_0, \sigma^2 \mathbf{V}_0)$, where the prior covariance of the coefficients is proportional to $\sigma^2$).
+- As a consequence of this prior independence, the joint posterior $p(\boldsymbol{\beta}, \sigma^2 \mid \boldsymbol{y}, \mathbf{X})$ does not belong to a standard closed-form family, yet its **full conditional distributions** have known analytical forms, making the **Gibbs sampler** ideal.
 
-# Muestreador de Gibbs
+# Gibbs Sampler
 
-El **muestreador de Gibbs** (*Gibbs sampler*) es un algoritmo de Monte Carlo basado en Cadenas de Markov (MCMC) que permite **generar muestras correlacionadas** de la distribución posterior conjunta iterando sobre las **distribuciones condicionales completas** de los bloques de parámetros.
+The **Gibbs sampler** is a Markov Chain Monte Carlo (MCMC) algorithm that generates **correlated draws** from the joint posterior distribution by iteratively sampling from the **full conditional distributions** of each parameter block.
 
-Dado un **estado actual** $\boldsymbol{\theta}^{(b)} = (\boldsymbol{\beta}^{(b)}, \sigma^{2\,(b)})$, se genera un nuevo estado $\boldsymbol{\theta}^{(b+1)} = (\boldsymbol{\beta}^{(b+1)}, \sigma^{2\,(b+1)})$ mediante el siguiente procedimiento iterativo:
+Given a **current state** $\boldsymbol{\theta}^{(b)} = (\boldsymbol{\beta}^{(b)}, \sigma^{2\,(b)})$, a new state $\boldsymbol{\theta}^{(b+1)} = (\boldsymbol{\beta}^{(b+1)}, \sigma^{2\,(b+1)})$ is generated via the iterative scheme:
 
-1. Muestrear $\boldsymbol{\beta}^{(b+1)} \sim p(\boldsymbol{\beta} \mid \sigma^{2\,(b)}, \boldsymbol{y}, \mathbf{X})$.
-2. Muestrear $\sigma^{2\,(b+1)} \sim p(\sigma^2 \mid \boldsymbol{\beta}^{(b+1)}, \boldsymbol{y}, \mathbf{X})$.
-3. Actualizar $\boldsymbol{\theta}^{(b+1)} = (\boldsymbol{\beta}^{(b+1)}, \sigma^{2\,(b+1)})$.
-4. Repetir los pasos 1 a 3 hasta alcanzar la convergencia.
+1. Sample $\boldsymbol{\beta}^{(b+1)} \sim p(\boldsymbol{\beta} \mid \sigma^{2\,(b)}, \boldsymbol{y}, \mathbf{X})$.
+2. Sample $\sigma^{2\,(b+1)} \sim p(\sigma^2 \mid \boldsymbol{\beta}^{(b+1)}, \boldsymbol{y}, \mathbf{X})$.
+3. Set $\boldsymbol{\theta}^{(b+1)} = (\boldsymbol{\beta}^{(b+1)}, \sigma^{2\,(b+1)})$.
+4. Repeat steps 1 to 3 until convergence.
 
-Este esquema genera una **cadena de Markov** $\boldsymbol{\theta}^{(1)}, \dots, \boldsymbol{\theta}^{(B)}$ cuya **distribución estacionaria** es la distribución posterior objetivo $p(\boldsymbol{\beta}, \sigma^2 \mid \boldsymbol{y}, \mathbf{X})$ (Smith & Roberts, 1993).
+This procedure produces a **Markov chain** $\boldsymbol{\theta}^{(1)}, \dots, \boldsymbol{\theta}^{(B)}$ whose **stationary distribution** is the target posterior $p(\boldsymbol{\beta}, \sigma^2 \mid \boldsymbol{y}, \mathbf{X})$ (Smith & Roberts, 1993).
 
-> **Nota sobre el muestreo en bloque de $\boldsymbol{\beta}$:** Dado que la tasa de alfabetización se concentra cerca de $\bar{x} \approx 96.75\%$, los parámetros $\beta_0$ y $\beta_1$ presentan una fuerte correlación posterior negativa. Si se muestrearan $\beta_0$ y $\beta_1$ por separado sin centrar $x_i$, la cadena sufriría una autocorrelación muy alta. Al actualizar $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top$ **en bloque** desde su distribución condicional completa Normal bivariada, el muestreador incorpora exactamente esa covarianza y explora el espacio parametral de forma eficiente manteniendo las variables en su escala original.
+> **Note on block sampling $\boldsymbol{\beta}$:** Because literacy rates cluster near $\bar{x} \approx 96.75\%$, the parameters $\beta_0$ and $\beta_1$ exhibit strong negative posterior correlation. Sampling $\beta_0$ and $\beta_1$ separately without centering $x_i$ would produce severe autocorrelation. Updating $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top$ **as a block** from its bivariate Normal full conditional accounts for this exact covariance and explores the parameter space efficiently while keeping variables on their original scale.
 
-## Distribuciones condicionales completas
+## Full conditional distributions
 
-La densidad conjunta previa y de verosimilitud es:
+The joint product of likelihood and priors is:
 $$
 \begin{aligned}
 p(\boldsymbol{y} \mid \boldsymbol{\beta}, \sigma^2, \mathbf{X})\, p(\boldsymbol{\beta})\, p(\sigma^2)
@@ -176,11 +176,11 @@ p(\boldsymbol{y} \mid \boldsymbol{\beta}, \sigma^2, \mathbf{X})\, p(\boldsymbol{
 \end{aligned}
 $$
 
-A partir de esta expresión se obtienen las dos condicionales completas:
+From this expression we obtain both full conditionals:
 
-### 1. Condicional completa de $\boldsymbol{\beta}$
+### 1. Full conditional of $\boldsymbol{\beta}$
 
-Fijando $\sigma^2$ y conservando únicamente los términos que dependen de $\boldsymbol{\beta}$:
+Holding $\sigma^2$ fixed and retaining only terms involving $\boldsymbol{\beta}$:
 $$
 \begin{aligned}
 p(\boldsymbol{\beta} \mid \sigma^2, \boldsymbol{y}, \mathbf{X})
@@ -188,140 +188,140 @@ p(\boldsymbol{\beta} \mid \sigma^2, \boldsymbol{y}, \mathbf{X})
 &\propto \exp\left\{-\frac{1}{2}\left[ \boldsymbol{\beta}^\top \left(\mathbf{\Sigma}_0^{-1} + \frac{1}{\sigma^2}\mathbf{X}^\top\mathbf{X}\right)\boldsymbol{\beta} - 2\boldsymbol{\beta}^\top\left(\mathbf{\Sigma}_0^{-1}\boldsymbol{\mu}_0 + \frac{1}{\sigma^2}\mathbf{X}^\top\boldsymbol{y}\right) \right]\right\}.
 \end{aligned}
 $$
-Completando el cuadrado en $\boldsymbol{\beta}$, se deduce que la distribución condicional completa es Normal bivariada:
+Completing the square in $\boldsymbol{\beta}$ shows that the full conditional is bivariate Normal:
 $$
 \boldsymbol{\beta} \mid \sigma^2, \boldsymbol{y}, \mathbf{X} \sim \textsf{N}_2(\boldsymbol{\mu}_n, \mathbf{\Sigma}_n),
 $$
-donde
+where
 $$
 \mathbf{\Sigma}_n = \left(\mathbf{\Sigma}_0^{-1} + \frac{1}{\sigma^2}\mathbf{X}^\top\mathbf{X}\right)^{-1}
-\qquad\text{y}\qquad
+\qquad\text{and}\qquad
 \boldsymbol{\mu}_n = \mathbf{\Sigma}_n\left(\mathbf{\Sigma}_0^{-1}\boldsymbol{\mu}_0 + \frac{1}{\sigma^2}\mathbf{X}^\top\boldsymbol{y}\right).
 $$
-Nótese que estas ecuaciones generalizan directamente las fórmulas univariadas de $\tau_n^2$ y $\mu_n$ del modelo Normal–Gamma Inverso simple, reemplazando $n$ por $\mathbf{X}^\top\mathbf{X}$ y $n\bar{y}$ por $\mathbf{X}^\top\boldsymbol{y}$.
+Notice that these equations directly generalize the univariate $\tau_n^2$ and $\mu_n$ formulas of the simple Normal–Inverse-Gamma model by replacing $n$ with $\mathbf{X}^\top\mathbf{X}$ and $n\bar{y}$ with $\mathbf{X}^\top\boldsymbol{y}$.
 
-### 2. Condicional completa de $\sigma^2$
+### 2. Full conditional of $\sigma^2$
 
-Fijando $\boldsymbol{\beta}$ y conservando los términos que dependen de $\sigma^2$:
+Holding $\boldsymbol{\beta}$ fixed and retaining terms involving $\sigma^2$:
 $$
 p(\sigma^2 \mid \boldsymbol{\beta}, \boldsymbol{y}, \mathbf{X})
 \propto (\sigma^2)^{-\left(\frac{\nu_0 + n}{2} + 1\right)}
 \exp\left\{-\frac{1}{2\sigma^2}\left[\nu_0 \sigma_0^2 + (\boldsymbol{y} - \mathbf{X}\boldsymbol{\beta})^\top(\boldsymbol{y} - \mathbf{X}\boldsymbol{\beta})\right]\right\}.
 $$
-Por lo tanto, la distribución condicional completa de $\sigma^2$ es Gamma Inversa:
+Hence, the full conditional distribution of $\sigma^2$ is Inverse-Gamma:
 $$
-\sigma^2 \mid \boldsymbol{\beta}, \boldsymbol{y}, \mathbf{X} \sim \textsf{GI}\left(\frac{\nu_n}{2}, \, \frac{\nu_n \sigma_n^2}{2}\right),
+\sigma^2 \mid \boldsymbol{\beta}, \boldsymbol{y}, \mathbf{X} \sim \textsf{IG}\left(\frac{\nu_n}{2}, \, \frac{\nu_n \sigma_n^2}{2}\right),
 $$
-donde
+where
 $$
 \nu_n = \nu_0 + n
-\qquad\text{y}\qquad
+\qquad\text{and}\qquad
 \nu_n \sigma_n^2 = \nu_0 \sigma_0^2 + \text{SSE}(\boldsymbol{\beta}),
 $$
-siendo $\text{SSE}(\boldsymbol{\beta}) = \sum_{i=1}^n (y_i - \beta_0 - \beta_1 x_i)^2 = \boldsymbol{y}^\top\boldsymbol{y} - 2\boldsymbol{\beta}^\top(\mathbf{X}^\top\boldsymbol{y}) + \boldsymbol{\beta}^\top(\mathbf{X}^\top\mathbf{X})\boldsymbol{\beta}$. Esta última descomposición en estadísticos suficientes ($\mathbf{X}^\top\mathbf{X}$, $\mathbf{X}^\top\boldsymbol{y}$ y $\boldsymbol{y}^\top\boldsymbol{y}$) permite evaluar cada iteración del algoritmo en tiempo $O(1)$ sin recorrer los $n$ registros en cada paso.
+with $\text{SSE}(\boldsymbol{\beta}) = \sum_{i=1}^n (y_i - \beta_0 - \beta_1 x_i)^2 = \boldsymbol{y}^\top\boldsymbol{y} - 2\boldsymbol{\beta}^\top(\mathbf{X}^\top\boldsymbol{y}) + \boldsymbol{\beta}^\top(\mathbf{X}^\top\mathbf{X})\boldsymbol{\beta}$. This decomposition into sufficient statistics ($\mathbf{X}^\top\mathbf{X}$, $\mathbf{X}^\top\boldsymbol{y}$, and $\boldsymbol{y}^\top\boldsymbol{y}$) allows each Gibbs iteration to run in $O(1)$ time without scanning all $n$ records per step.
 
-Como punto de partida, basta con **inicializar** $\sigma^2$. Usualmente, este valor se genera a partir de su distribución previa:
+To start the algorithm, we only need to **initialize** $\sigma^2$, typically by drawing from its prior distribution:
 $$
-\sigma^{2\,(0)} \sim \textsf{GI}\left(\frac{\nu_0}{2}, \, \frac{\nu_0 \sigma_0^2}{2}\right).
+\sigma^{2\,(0)} \sim \textsf{IG}\left(\frac{\nu_0}{2}, \, \frac{\nu_0 \sigma_0^2}{2}\right).
 $$
 
-# Aplicación: $\log(\text{Ingreso})$ vs. Tasa de Alfabetización (Censo 2022)
+# Application: $\log(\text{Income})$ vs. Literacy Rate (2022 Census)
 
-La base de datos `SC2022_RMSPO_CEM_V1.xlsx` contiene `47,299` sectores censales de la Región Metropolitana de São Paulo (RMSPO). En particular, utilizamos:
+The dataset `SC2022_RMSPO_CEM_V1.xlsx` contains `47,299` census tracts from the Metropolitan Region of São Paulo (RMSPO). Specifically, we use:
 
-- `V06004`: *Valor do rendimento nominal médio mensal das pessoas responsáveis com rendimentos por domicílios particulares permanentes ocupados* (en reales brasileños, R\$).
-- `V00900`: *15 anos ou mais, Morador sabe ler e escrever*.
-- `V00901`: *15 anos ou mais, Morador não sabe ler e escrever*.
+- `V06004`: *Valor do rendimento nominal médio mensal das pessoas responsáveis com rendimentos por domicílios particulares permanentes ocupados* (mean nominal monthly income in Brazilian reais, R\$).
+- `V00900`: *15 anos ou mais, Morador sabe ler e escrever* (residents aged 15+ who can read and write).
+- `V00901`: *15 anos ou mais, Morador não sabe ler e escrever* (residents aged 15+ who cannot read and write).
 
-## Tratamiento de datos
+## Data processing
 
-```{r carga-datos}
+```{r load-data}
 library(readxl)
 suppressMessages(suppressWarnings(library(coda)))
 suppressMessages(suppressWarnings(library(MASS)))
 
-# Cargar hoja de datos y diccionario
+# Load main data sheet and variable dictionary
 dict <- read_excel("SC2022_RMSPO_CEM_V1.xlsx", sheet = "Dicionário")
 dat_raw <- read_excel("SC2022_RMSPO_CEM_V1.xlsx", sheet = "SC2022_RMSPO_CEM_V1", col_types = "text")
 
-# Dimensiones originales
+# Original dimensions
 dim(dat_raw)
 ```
 
-En la hoja de datos, algunas columnas utilizan coma decimal (`V06004`) y el marcador `'X'` para indicar **sigilo estadístico** (celdas suprimidas por el IBGE para proteger la confidencialidad en conteos pequeños). Convertimos las variables a formato numérico tratando `'X'` y celdas vacías como `NA`, y conservamos los sectores con información completa y válida ($\text{Ingreso} > 0$ y $\text{V00900} + \text{V00901} > 0$).
+In the spreadsheet, some columns use comma decimals (`V06004`) and `'X'` tokens to indicate **statistical confidentiality** (cells suppressed by IBGE to protect privacy for small counts). We convert variables to numeric format treating `'X'` and blank cells as `NA`, and keep census tracts with complete valid observations ($\text{Income} > 0$ and $\text{V00900} + \text{V00901} > 0$).
 
-```{r limpieza-datos}
+```{r clean-data}
 parse_num <- function(v) {
   suppressWarnings(as.numeric(gsub(",", ".", trimws(v))))
 }
 
-ingreso <- parse_num(dat_raw[["V06004"]])
-sabe_leer <- parse_num(dat_raw[["V00900"]])
-no_sabe_leer <- parse_num(dat_raw[["V00901"]])
+income <- parse_num(dat_raw[["V06004"]])
+literate <- parse_num(dat_raw[["V00900"]])
+illiterate <- parse_num(dat_raw[["V00901"]])
 
-# Conteo de sigilo estadístico ('X') y faltantes
-cat("Total de sectores:", nrow(dat_raw), "\n")
-cat("Sectores con V06004 = 'X':", sum(trimws(dat_raw[["V06004"]]) == "X", na.rm = TRUE), "\n")
-cat("Sectores con V00901 = 'X':", sum(trimws(dat_raw[["V00901"]]) == "X", na.rm = TRUE), "\n")
+# Counts of statistical confidentiality ('X') and missing values
+cat("Total census tracts:", nrow(dat_raw), "\n")
+cat("Tracts with V06004 = 'X':", sum(trimws(dat_raw[["V06004"]]) == "X", na.rm = TRUE), "\n")
+cat("Tracts with V00901 = 'X':", sum(trimws(dat_raw[["V00901"]]) == "X", na.rm = TRUE), "\n")
 
-# Filtrar casos completos válidos
-ok <- !is.na(ingreso) & ingreso > 0 &
-      !is.na(sabe_leer) & !is.na(no_sabe_leer) &
-      (sabe_leer + no_sabe_leer) > 0
+# Filter valid complete cases
+ok <- !is.na(income) & income > 0 &
+      !is.na(literate) & !is.na(illiterate) &
+      (literate + illiterate) > 0
 
-y <- log(ingreso[ok])
-x <- 100 * sabe_leer[ok] / (sabe_leer[ok] + no_sabe_leer[ok])
+y <- log(income[ok])
+x <- 100 * literate[ok] / (literate[ok] + illiterate[ok])
 situacao <- dat_raw[["SITUACAO"]][ok]
 
-# Tamaño de la muestra y estadísticos suficientes
+# Sample size and sufficient statistics
 (n <- length(y))
 table(situacao)
 
-# Matriz de diseño y estadísticos suficientes para el muestreador
+# Design matrix and sufficient statistics for the sampler
 X <- cbind(1, x)
 XtX <- crossprod(X)
 Xty <- crossprod(X, y)
 yty <- sum(y^2)
 ```
 
-```{r estadisticos-descriptivos}
-resumen_vars <- rbind(
-  "Ingreso (R$)"           = c(mean(ingreso[ok]), sd(ingreso[ok]), quantile(ingreso[ok], c(0.025, 0.5, 0.975))),
-  "log(Ingreso)"           = c(mean(y), sd(y), quantile(y, c(0.025, 0.5, 0.975))),
-  "Tasa alfabetización (%)" = c(mean(x), sd(x), quantile(x, c(0.025, 0.5, 0.975)))
+```{r descriptive-stats}
+summary_vars <- rbind(
+  "Income (R$)"      = c(mean(income[ok]), sd(income[ok]), quantile(income[ok], c(0.025, 0.5, 0.975))),
+  "log(Income)"      = c(mean(y), sd(y), quantile(y, c(0.025, 0.5, 0.975))),
+  "Literacy rate (%)" = c(mean(x), sd(x), quantile(x, c(0.025, 0.5, 0.975)))
 )
-colnames(resumen_vars) <- c("Media", "DE", "P2.5%", "Mediana", "P97.5%")
-knitr::kable(resumen_vars, digits = 3, align = "c",
-             caption = "Estadísticos descriptivos de las variables analizadas (n = 38,218 sectores).")
+colnames(summary_vars) <- c("Mean", "SD", "P2.5%", "Median", "P97.5%")
+knitr::kable(summary_vars, digits = 3, align = "c",
+             caption = "Descriptive statistics of the analyzed variables (n = 38,218 tracts).")
 ```
 
-```{r exploratorio-graficos, echo=FALSE, fig.width=10, fig.height=4.2, fig.align='center'}
+```{r exploratory-plots, echo=FALSE, fig.width=10, fig.height=4.2, fig.align='center'}
 par_dark(mfrow = c(1, 3), mar = c(3.2, 3.2, 2.0, 0.8), mgp = c(1.9, 0.7, 0))
 
 hist(y, freq = FALSE, col = adjustcolor("#38BDF8", 0.65), border = "#0F172A", breaks = 35,
-     xlab = expression(y == log(Ingreso)), ylab = "Densidad",
-     main = expression("Distribución de " ~ log(Ingreso)))
+     xlab = expression(y == log(Income)), ylab = "Density",
+     main = expression("Distribution of " ~ log(Income)))
 
 hist(x, freq = FALSE, col = adjustcolor("#34D399", 0.65), border = "#0F172A", breaks = 35,
-     xlab = "Tasa de alfabetización (%)", ylab = "Densidad",
-     main = "Distribución de Alfabetización")
+     xlab = "Literacy rate (%)", ylab = "Density",
+     main = "Distribution of Literacy Rate")
 
 plot(x, y, pch = 16, cex = 0.35, col = adjustcolor("#38BDF8", 0.20),
-     xlab = "Tasa de alfabetización (%)", ylab = expression(log(Ingreso)),
-     main = sprintf("Dispersión (r = %.3f)", cor(x, y)))
+     xlab = "Literacy rate (%)", ylab = expression(log(Income)),
+     main = sprintf("Scatter Plot (r = %.3f)", cor(x, y)))
 ```
 
-Se observa una asociación lineal positiva clara entre la tasa de alfabetización y el logaritmo del ingreso ($r = `r round(cor(x, y), 3)`$).
+A clear positive linear association is observed between literacy rate and log-income ($r = `r round(cor(x, y), 3)`$).
 
-## Muestreador de Gibbs
+## Gibbs Sampler
 
-Para no introducir información previa restrictiva frente a un tamaño muestral grande ($n = `r format(n, big.mark = ",")`$), especificamos hiperparámetros **débilmente informativos**:
+To avoid imposing restrictive prior information given the large sample size ($n = `r format(n, big.mark = ",", decimal.mark = ".")`$), we specify **weakly informative** hyperparameters:
 
-- $\boldsymbol{\mu}_0 = (0, 0)^\top$ y $\mathbf{\Sigma}_0 = \operatorname{diag}(100^2, 10^2)$, de manera que $\beta_0 \sim \textsf{N}(0, 100^2)$ y $\beta_1 \sim \textsf{N}(0, 10^2)$.
-- $\nu_0 = 1$ y $\sigma_0^2 = 1$, de modo que $\sigma^2 \sim \textsf{GI}(0.5, 0.5)$.
+- $\boldsymbol{\mu}_0 = (0, 0)^\top$ and $\mathbf{\Sigma}_0 = \operatorname{diag}(100^2, 10^2)$, so that $\beta_0 \sim \textsf{N}(0, 100^2)$ and $\beta_1 \sim \textsf{N}(0, 10^2)$.
+- $\nu_0 = 1$ and $\sigma_0^2 = 1$, so that $\sigma^2 \sim \textsf{IG}(0.5, 0.5)$.
 
-```{r hiperparametros}
-# Hiperparámetros
+```{r hyperparameters}
+# Hyperparameters
 mu0 <- c(0, 0)
 Sigma0 <- diag(c(100^2, 10^2))
 Sigma0_inv <- solve(Sigma0)
@@ -329,52 +329,52 @@ Sigma0_inv_mu0 <- Sigma0_inv %*% mu0
 nu0 <- 1
 s20 <- 1
 
-# Número de muestras totales y período de calentamiento (burn-in)
+# Number of post-burn-in draws and burn-in period
 B <- 10000
 burn <- 1000
 B_tot <- B + burn
 
-# Matriz para almacenar las muestras: (beta0, beta1, sigma2)
+# Matrix to store posterior draws: (beta0, beta1, sigma2)
 THETA <- matrix(data = NA_real_, nrow = B_tot, ncol = 3)
 ```
 
 ```{r gibbs-loop}
-# Algoritmo: Muestreador de Gibbs
+# Algorithm: Gibbs Sampler
 set.seed(123)
 sig2 <- 1 / rgamma(1, shape = nu0 / 2, rate = nu0 * s20 / 2)
 
 nun <- nu0 + n
 
 for (b in 1:B_tot) {
-  # 1. Actualización en bloque de beta = (beta0, beta1)'
+  # 1. Block update of beta = (beta0, beta1)'
   Sigma_n <- solve(Sigma0_inv + XtX / sig2)
   mu_n <- Sigma_n %*% (Sigma0_inv_mu0 + Xty / sig2)
   beta <- MASS::mvrnorm(n = 1, mu = as.numeric(mu_n), Sigma = Sigma_n)
 
-  # 2. Actualización de sigma^2 usando estadísticos suficientes
+  # 2. Update of sigma^2 using sufficient statistics
   sse <- as.numeric(yty - 2 * crossprod(beta, Xty) + crossprod(beta, XtX %*% beta))
   s2n <- (nu0 * s20 + sse) / nun
   sig2 <- 1 / rgamma(1, shape = nun / 2, rate = nun * s2n / 2)
 
-  # Almacenar muestras
+  # Store draws
   THETA[b, ] <- c(beta[1], beta[2], sig2)
 
-  # Mostrar progreso cada 10%
+  # Print progress every 10%
   if (b %% floor(B_tot / 10) == 0) {
-    cat(sprintf("%.0f%% completado...\n", 100 * b / B_tot))
+    cat(sprintf("%.0f%% completed...\n", 100 * b / B_tot))
   }
 }
 
 THETA_full <- as.data.frame(THETA)
 colnames(THETA_full) <- c("beta0", "beta1", "sigma2")
 
-# Descartar burn-in para inferencia posterior
+# Discard burn-in for posterior inference
 THETA <- THETA_full[(burn + 1):B_tot, ]
 rownames(THETA) <- NULL
 ```
 
-```{r trayectorias-iniciales, echo=FALSE, fig.width=9, fig.height=4, fig.align='center'}
-# Visualización de los primeros pasos del algoritmo (solo ilustración)
+```{r initial-trajectories, echo=FALSE, fig.width=9, fig.height=4, fig.align='center'}
+# Visualization of the initial algorithm steps (for illustration only)
 par_dark(mfrow = c(1, 2), mar = c(3, 3.2, 1.5, 0.8), mgp = c(1.8, 0.7, 0))
 
 for (m1 in c(15, 100)) {
@@ -383,35 +383,35 @@ for (m1 in c(15, 100)) {
        ylim = range(THETA_full$beta1[1:100]),
        lty = 1, col = "#475569",
        xlab = expression(beta[0]), ylab = expression(beta[1]),
-       main = paste("Primeras", m1, "iteraciones"))
+       main = paste("First", m1, "iterations"))
   text(x = THETA_full$beta0[1:m1], y = THETA_full$beta1[1:m1],
        labels = 1:m1, cex = 0.7, col = "#F8FAFC")
 }
 ```
 
-## Cadenas
+## Chains
 
 ```{r traceplots, fig.width=8, fig.height=9, fig.align='center'}
 par_dark(mfrow = c(3, 1), mar = c(2.75, 3.2, 1.5, 0.5), mgp = c(1.7, 0.7, 0))
 
 plot(THETA$beta0, type = "p", pch = 16, col = adjustcolor("#38BDF8", 0.28), cex = 0.7,
-     xlab = "Iteración (post burn-in)", ylab = expression(beta[0]),
-     main = expression("Cadena de " ~ beta[0]))
+     xlab = "Iteration (post burn-in)", ylab = expression(beta[0]),
+     main = expression("Trace plot of " ~ beta[0]))
 
 plot(THETA$beta1, type = "p", pch = 16, col = adjustcolor("#34D399", 0.28), cex = 0.7,
-     xlab = "Iteración (post burn-in)", ylab = expression(beta[1]),
-     main = expression("Cadena de " ~ beta[1]))
+     xlab = "Iteration (post burn-in)", ylab = expression(beta[1]),
+     main = expression("Trace plot of " ~ beta[1]))
 
 plot(THETA$sigma2, type = "p", pch = 16, col = adjustcolor("#FBBF24", 0.28), cex = 0.7,
-     xlab = "Iteración (post burn-in)", ylab = expression(sigma^2),
-     main = expression("Cadena de " ~ sigma^2))
+     xlab = "Iteration (post burn-in)", ylab = expression(sigma^2),
+     main = expression("Trace plot of " ~ sigma^2))
 ```
 
-Las tres cadenas oscilan de manera estable alrededor de una banda estacionaria horizontal sin tendencias ni saltos anómalos, lo cual sugiere una mezcla rápida después del período de calentamiento.
+All three chains oscillate steadily around a horizontal stationary band with no drifts or anomalous jumps, indicating fast mixing after the burn-in period.
 
-## Distribución posterior
+## Posterior distribution
 
-```{r posterior-conjunta, echo=FALSE, fig.width=10, fig.height=4.8, fig.align='center'}
+```{r joint-posterior, echo=FALSE, fig.width=10, fig.height=4.8, fig.align='center'}
 beta0_mean  <- mean(THETA$beta0)
 beta1_mean  <- mean(THETA$beta1)
 sigma2_mean <- mean(THETA$sigma2)
@@ -425,71 +425,71 @@ par_dark(mfrow = c(1, 2), mar = c(3, 3.2, 1.8, 0.8), mgp = c(1.8, 0.7, 0))
 # Panel 1: (beta0, beta1)
 plot(THETA$beta0, THETA$beta1, pch = 16, cex = 0.7, col = adjustcolor("#94A3B8", 0.25),
      xlab = expression(beta[0]), ylab = expression(beta[1]),
-     main = expression("Distr. posterior conjunta (" ~ beta[0] ~ ", " ~ beta[1] ~ ")"))
+     main = expression("Joint posterior distr. (" ~ beta[0] ~ ", " ~ beta[1] ~ ")"))
 abline(v = beta0_mean, col = "#F87171", lwd = 2, lty = 2)
 abline(h = beta1_mean, col = "#F87171", lwd = 2, lty = 2)
 points(beta0_mean, beta1_mean, pch = 16, cex = 1.3, col = "#F87171")
 abline(v = beta0_ci, col = "#38BDF8", lwd = 1, lty = 2)
 abline(h = beta1_ci, col = "#38BDF8", lwd = 1, lty = 2)
-legend("topright", legend = c("Media", "IC 95%"), bty = "n", lwd = 2,
+legend("topright", legend = c("Mean", "95% CI"), bty = "n", lwd = 2,
        col = c("#F87171", "#38BDF8"), text.col = "#E2E8F0")
 
 # Panel 2: (beta1, sigma2)
 plot(THETA$beta1, THETA$sigma2, pch = 16, cex = 0.7, col = adjustcolor("#94A3B8", 0.25),
      xlab = expression(beta[1]), ylab = expression(sigma^2),
-     main = expression("Distr. posterior conjunta (" ~ beta[1] ~ ", " ~ sigma^2 ~ ")"))
+     main = expression("Joint posterior distr. (" ~ beta[1] ~ ", " ~ sigma^2 ~ ")"))
 abline(v = beta1_mean, col = "#F87171", lwd = 2, lty = 2)
 abline(h = sigma2_mean, col = "#F87171", lwd = 2, lty = 2)
 points(beta1_mean, sigma2_mean, pch = 16, cex = 1.3, col = "#F87171")
 abline(v = beta1_ci, col = "#38BDF8", lwd = 1, lty = 2)
 abline(h = sigma2_ci, col = "#38BDF8", lwd = 1, lty = 2)
-legend("topright", legend = c("Media", "IC 95%"), bty = "n", lwd = 2,
+legend("topright", legend = c("Mean", "95% CI"), bty = "n", lwd = 2,
        col = c("#F87171", "#38BDF8"), text.col = "#E2E8F0")
 ```
 
-```{r posterior-marginales, fig.width=11, fig.height=4.2, echo=FALSE, fig.align='center'}
+```{r marginal-posteriors, fig.width=11, fig.height=4.2, echo=FALSE, fig.align='center'}
 par_dark(mfrow = c(1, 3), mar = c(3, 3.2, 1.8, 0.6), mgp = c(1.8, 0.7, 0))
 
 hist(THETA$beta0, freq = FALSE, col = adjustcolor("#64748B", 0.55), border = "#0F172A", breaks = 25,
-     xlab = expression(beta[0]), ylab = "Densidad",
-     main = expression("Distribución marginal de " ~ beta[0]))
+     xlab = expression(beta[0]), ylab = "Density",
+     main = expression("Marginal distribution of " ~ beta[0]))
 abline(v = beta0_mean, col = "#F87171", lwd = 2, lty = 2)
 abline(v = beta0_ci, col = "#38BDF8", lwd = 1, lty = 2)
 
 hist(THETA$beta1, freq = FALSE, col = adjustcolor("#64748B", 0.55), border = "#0F172A", breaks = 25,
-     xlab = expression(beta[1]), ylab = "Densidad",
-     main = expression("Distribución marginal de " ~ beta[1]))
+     xlab = expression(beta[1]), ylab = "Density",
+     main = expression("Marginal distribution of " ~ beta[1]))
 abline(v = beta1_mean, col = "#F87171", lwd = 2, lty = 2)
 abline(v = beta1_ci, col = "#38BDF8", lwd = 1, lty = 2)
 
 hist(THETA$sigma2, freq = FALSE, col = adjustcolor("#64748B", 0.55), border = "#0F172A", breaks = 25,
-     xlab = expression(sigma^2), ylab = "Densidad",
-     main = expression("Distribución marginal de " ~ sigma^2))
+     xlab = expression(sigma^2), ylab = "Density",
+     main = expression("Marginal distribution of " ~ sigma^2))
 abline(v = sigma2_mean, col = "#F87171", lwd = 2, lty = 2)
 abline(v = sigma2_ci, col = "#38BDF8", lwd = 1, lty = 2)
-legend("topright", legend = c("Media", "IC 95%"),
+legend("topright", legend = c("Mean", "95% CI"),
        col = c("#F87171", "#38BDF8"), lwd = c(2, 1), lty = c(2, 2),
        bty = "n", text.col = "#E2E8F0")
 ```
 
-```{r tabla-inferencia, echo=FALSE}
+```{r inference-table, echo=FALSE}
 tab <- rbind(
   c(mean(THETA$beta0),  sd(THETA$beta0),  sd(THETA$beta0)  / abs(mean(THETA$beta0)),  quantile(THETA$beta0,  c(0.025, 0.975))),
   c(mean(THETA$beta1),  sd(THETA$beta1),  sd(THETA$beta1)  / abs(mean(THETA$beta1)),  quantile(THETA$beta1,  c(0.025, 0.975))),
   c(mean(THETA$sigma2), sd(THETA$sigma2), sd(THETA$sigma2) / abs(mean(THETA$sigma2)), quantile(THETA$sigma2, c(0.025, 0.975)))
 )
-colnames(tab) <- c("Estimación", "DE", "CV", "L. Inf. 95%", "L. Sup. 95%")
-rownames(tab) <- c("Intercepto (beta0)", "Pendiente (beta1)", "Varianza (sigma2)")
+colnames(tab) <- c("Estimate", "SD", "CV", "95% CI Lower", "95% CI Upper")
+rownames(tab) <- c("Intercept (beta0)", "Slope (beta1)", "Variance (sigma2)")
 
 knitr::kable(
   tab, digits = 4, align = "c",
-  caption = "Inferencia posterior sobre los parámetros del modelo de regresión."
+  caption = "Posterior inference for the regression model parameters."
 )
 ```
 
-```{r recta-posterior, echo=FALSE, fig.width=7.5, fig.height=5, fig.align='center'}
+```{r posterior-line, echo=FALSE, fig.width=7.5, fig.height=5, fig.align='center'}
 x_grid <- seq(min(x), max(x), length.out = 200)
-# Banda de credibilidad posterior para la media condicional E[y | x, beta]
+# Posterior credible band for the conditional mean E[y | x, beta]
 mu_draws <- sapply(x_grid, function(xg) THETA$beta0 + THETA$beta1 * xg)
 mu_mean <- colMeans(mu_draws)
 mu_low  <- apply(mu_draws, 2, quantile, probs = 0.025)
@@ -497,82 +497,82 @@ mu_high <- apply(mu_draws, 2, quantile, probs = 0.975)
 
 par_dark(mfrow = c(1, 1), mar = c(3.2, 3.2, 2, 0.8), mgp = c(1.9, 0.7, 0))
 plot(x, y, pch = 16, cex = 0.35, col = adjustcolor("#38BDF8", 0.16),
-     xlab = "Tasa de alfabetización (%)", ylab = expression(log(Ingreso)),
-     main = "Ajuste Bayesiano: Media posterior e IC 95%")
+     xlab = "Literacy rate (%)", ylab = expression(log(Income)),
+     main = "Bayesian Fit: Posterior Mean and 95% Credible Band")
 polygon(c(x_grid, rev(x_grid)), c(mu_low, rev(mu_high)),
         col = adjustcolor("#FB7185", 0.30), border = NA)
 lines(x_grid, mu_mean, col = "#F87171", lwd = 2)
-legend("topleft", legend = c("Sectores censales", "Media posterior", "IC 95% de la media"),
+legend("topleft", legend = c("Census tracts", "Posterior mean", "95% CI of mean"),
        col = c(adjustcolor("#38BDF8", 0.75), "#F87171", adjustcolor("#FB7185", 0.5)),
        pch = c(16, NA, 15), lty = c(NA, 1, NA), lwd = c(NA, 2, NA),
        bty = "n", text.col = "#E2E8F0")
 ```
 
-**Interpretación sustantiva de $\beta_1$:**
+**Substantive interpretation of $\beta_1$:**
 
-- La media posterior de la pendiente es $\hat{\beta}_1 = `r round(beta1_mean, 4)`$, con intervalo de credibilidad del 95% dado por $(`r round(beta1_ci[1], 4)`, \, `r round(beta1_ci[2], 4)`)$ y probabilidad posterior $\textsf{Pr}(\beta_1 > 0 \mid \boldsymbol{y}, \mathbf{X}) = `r mean(THETA$beta1 > 0)`$.
-- Dado que la variable respuesta está en escala logarítmica, cada punto porcentual adicional en la tasa de alfabetización se asocia con un incremento multiplicativo esperado en el ingreso nominal promedio del sector de $100 \times (\exp(\beta_1) - 1)\% \approx `r round(100 * (exp(beta1_mean) - 1), 2)`\%$ (IC 95%: $[`r round(100 * (exp(beta1_ci[1]) - 1), 2)`\%, \, `r round(100 * (exp(beta1_ci[2]) - 1), 2)`\%]$).
+- The posterior mean of the slope is $\hat{\beta}_1 = `r round(beta1_mean, 4)`$, with a 95% credible interval of $(`r round(beta1_ci[1], 4)`, \, `r round(beta1_ci[2], 4)`)$ and posterior probability $\textsf{Pr}(\beta_1 > 0 \mid \boldsymbol{y}, \mathbf{X}) = `r mean(THETA$beta1 > 0)`$.
+- Because the response variable is on the natural log scale, each additional percentage point in literacy rate is associated with an expected multiplicative increase in tract mean nominal income of $100 \times (\exp(\beta_1) - 1)\% \approx `r round(100 * (exp(beta1_mean) - 1), 2)`\%$ (95% CI: $[`r round(100 * (exp(beta1_ci[1]) - 1), 2)`\%, \, `r round(100 * (exp(beta1_ci[2]) - 1), 2)`\%]$).
 
-## Distribución predictiva posterior
+## Posterior predictive distribution
 
-Para un nuevo sector censal con tasa de alfabetización $x^*$, la distribución predictiva posterior de $y^* = \log(\text{Ingreso}^*)$ se define como:
+For a new census tract with literacy rate $x^*$, the posterior predictive distribution of $y^* = \log(\text{Income}^*)$ is defined as:
 $$
 p(y^* \mid x^*, \boldsymbol{y}, \mathbf{X}) = \int_{\Theta} p(y^* \mid \beta_0, \beta_1, \sigma^2, x^*)\, p(\beta_0, \beta_1, \sigma^2 \mid \boldsymbol{y}, \mathbf{X})\, \textsf{d}\beta_0\,\textsf{d}\beta_1\,\textsf{d}\sigma^2.
 $$
-Evaluamos esta distribución simulando $y^{*\,(b)} \sim \textsf{N}(\beta_0^{(b)} + \beta_1^{(b)} x^*, \, \sigma^{2\,(b)})$ para tres niveles representativos: $x^* \in \{90\%, \, 95\%, \, 99\%\}$.
+We evaluate this distribution by simulating $y^{*\,(b)} \sim \textsf{N}(\beta_0^{(b)} + \beta_1^{(b)} x^*, \, \sigma^{2\,(b)})$ across three representative scenarios: $x^* \in \{90\%, \, 95\%, \, 99\%\}$.
 
-```{r predictiva}
+```{r predictive}
 set.seed(1234)
-x_escenarios <- c(90, 95, 99)
-y_pred_mat <- sapply(x_escenarios, function(xs) {
+x_scenarios <- c(90, 95, 99)
+y_pred_mat <- sapply(x_scenarios, function(xs) {
   rnorm(n = B, mean = THETA$beta0 + THETA$beta1 * xs, sd = sqrt(THETA$sigma2))
 })
-colnames(y_pred_mat) <- paste0("Alfabetizacion_", x_escenarios, "pct")
+colnames(y_pred_mat) <- paste0("Literacy_", x_scenarios, "pct")
 ```
 
-```{r predictiva-plot, echo=FALSE, fig.width=10, fig.height=4.2, fig.align='center'}
+```{r predictive-plot, echo=FALSE, fig.width=10, fig.height=4.2, fig.align='center'}
 par_dark(mfrow = c(1, 3), mar = c(3, 3.2, 2, 0.6), mgp = c(1.8, 0.7, 0))
-for (j in seq_along(x_escenarios)) {
+for (j in seq_along(x_scenarios)) {
   yp <- y_pred_mat[, j]
   hist(yp, freq = FALSE, col = adjustcolor("#64748B", 0.55), border = "#0F172A", breaks = 30,
        xlim = range(y_pred_mat),
-       xlab = expression(y^"*"), ylab = "Densidad",
-       main = paste0("Predictiva: x* = ", x_escenarios[j], "%"))
+       xlab = expression(y^"*"), ylab = "Density",
+       main = paste0("Predictive: x* = ", x_scenarios[j], "%"))
   abline(v = mean(yp), col = "#F87171", lwd = 2, lty = 2)
   abline(v = quantile(yp, c(0.025, 0.975)), col = "#38BDF8", lwd = 1, lty = 2)
 }
-legend("topright", legend = c("Media", "IC 95%"),
+legend("topright", legend = c("Mean", "95% CI"),
        col = c("#F87171", "#38BDF8"), lwd = c(2, 1), lty = c(2, 2),
        bty = "n", text.col = "#E2E8F0")
 ```
 
-```{r predictiva-tabla, echo=FALSE}
+```{r predictive-table, echo=FALSE}
 tab_pred <- t(apply(y_pred_mat, 2, function(yp) {
-  ing_pred <- exp(yp)
+  income_pred <- exp(yp)
   c(
     mean(yp), sd(yp) / mean(yp), quantile(yp, c(0.025, 0.975)),
-    median(ing_pred), quantile(ing_pred, c(0.025, 0.975))
+    median(income_pred), quantile(income_pred, c(0.025, 0.975))
   )
 }))
-colnames(tab_pred) <- c("Media log(Ing)", "CV log", "IC95 Inf log", "IC95 Sup log",
-                        "Mediana Ing (R$)", "IC95 Inf (R$)", "IC95 Sup (R$)")
-rownames(tab_pred) <- paste0("x* = ", x_escenarios, "%")
+colnames(tab_pred) <- c("Mean log(Inc)", "CV log", "95% CI Inf log", "95% CI Sup log",
+                        "Median Inc (R$)", "95% CI Inf (R$)", "95% CI Sup (R$)")
+rownames(tab_pred) <- paste0("x* = ", x_scenarios, "%")
 knitr::kable(tab_pred, digits = 2, align = "c",
-             caption = "Inferencia predictiva posterior para sectores nuevos en tres niveles de alfabetización.")
+             caption = "Posterior predictive inference for new tracts at three literacy levels.")
 ```
 
-## Chequeo del modelo
+## Model checking
 
-Evaluamos la bondad de ajuste mediante **chequeos predictivos posteriores** (*posterior predictive checks*, PPC). Generando réplicas $\boldsymbol{y}_{\text{rep}}^{(b)}$ de tamaño $n$ desde el modelo ajustado (sobre una submuestra de $B_{\text{ppc}} = 2{,}000$ extracciones posteriores) comparamos la media y desviación estándar observadas $\boldsymbol{t}_{\text{obs}} = (\bar{y}, s_y)$ con la distribución de $\boldsymbol{t}(\boldsymbol{y}_{\text{rep}})$ mediante el *posterior predictive p-value* ($\text{ppp}$):
+We assess goodness of fit via **posterior predictive checks** (PPC). Generating replicated datasets $\boldsymbol{y}_{\text{rep}}^{(b)}$ of size $n$ from the fitted model (using a subsample of $B_{\text{ppc}} = 2{,}000$ posterior draws), we compare the observed mean and standard deviation $\boldsymbol{t}_{\text{obs}} = (\bar{y}, s_y)$ against the distribution of $\boldsymbol{t}(\boldsymbol{y}_{\text{rep}})$ via the *posterior predictive p-value* ($\text{ppp}$):
 $$
 \text{ppp} = \textsf{Pr}\left(T(\boldsymbol{y}_{\text{rep}}) < T(\boldsymbol{y}_{\text{obs}}) \mid \boldsymbol{y}, \mathbf{X}\right).
 $$
 
 ```{r ppc}
-# Estadísticos observados
+# Observed test statistics
 t_obs <- c(mean(y), sd(y))
 
-# Submuestra posterior de tamaño 2000 para réplicas de tamaño n
+# Posterior subsample of size 2,000 for replicated datasets of size n
 set.seed(1234)
 idx_ppc <- seq(1, B, length.out = 2000)
 t_mc <- matrix(NA_real_, nrow = length(idx_ppc), ncol = 2)
@@ -584,34 +584,34 @@ for (k in seq_along(idx_ppc)) {
   t_mc[k, ] <- c(mean(y_rep), sd(y_rep))
 }
 
-ppp_media <- round(mean(t_mc[, 1] < t_obs[1]), 3)
-ppp_sd    <- round(mean(t_mc[, 2] < t_obs[2]), 3)
+ppp_mean <- round(mean(t_mc[, 1] < t_obs[1]), 3)
+ppp_sd   <- round(mean(t_mc[, 2] < t_obs[2]), 3)
 ```
 
 ```{r ppc-plot, echo=FALSE, fig.width=5.5, fig.height=5, fig.align='center'}
 par_dark(mfrow = c(1, 1), mar = c(3, 3.2, 2, 0.6), mgp = c(1.8, 0.7, 0))
 plot(t_mc, pch = 16, cex = 0.7, col = adjustcolor("#94A3B8", 0.30),
-     xlab = "Media replicada", ylab = "Desv. estándar replicada",
-     main = paste0("ppp media = ", ppp_media, ", ppp desv. = ", ppp_sd))
+     xlab = "Replicated mean", ylab = "Replicated SD",
+     main = paste0("ppp mean = ", ppp_mean, ", ppp SD = ", ppp_sd))
 abline(v = t_obs[1], col = "#F87171", lty = 2, lwd = 2)
 abline(h = t_obs[2], col = "#F87171", lty = 2, lwd = 2)
 points(x = t_obs[1], y = t_obs[2], col = "#F87171", pch = 16, cex = 1.3)
 legend("topright", legend = "t obs", bty = "n", lwd = 2, col = "#F87171", text.col = "#E2E8F0")
 ```
 
-Ambos valores de $\text{ppp}$ se sitúan cerca de $0.5$ (`ppp media = `r ppp_media``, `ppp desv. = `r ppp_sd``), lo que indica que el modelo reproduce adecuadamente la media y la dispersión marginal observada de $\log(\text{Ingreso})$.
+Both $\text{ppp}$ values lie close to $0.5$ (`ppp mean = `r ppp_mean``, `ppp SD = `r ppp_sd``), indicating that the model adequately reproduces the observed marginal mean and dispersion of $\log(\text{Income})$.
 
-## Comparación con inferencia frecuentista
+## Comparison with frequentist inference
 
-Comparamos las estimaciones bayesianas de la pendiente $\beta_1$ con el enfoque frecuentista clásico (Mínimos Cuadrados Ordinarios asintótico) y con *bootstrap* no paramétrico de pares $(x_i, y_i)$ ($2{,}000$ réplicas).
+We compare Bayesian posterior inference for the slope $\beta_1$ against the classical frequentist approach (asymptotic Ordinary Least Squares) and non-parametric pairs *bootstrap* ($2{,}000$ replicates).
 
-```{r comparacion-frecuentista, echo=FALSE}
-# Bayesiana (Gibbs)
+```{r frequentist-comparison, echo=FALSE}
+# Bayesian (Gibbs)
 est_B <- mean(THETA$beta1)
 cv_B  <- sd(THETA$beta1) / abs(est_B)
 ic_B  <- quantile(THETA$beta1, probs = c(0.025, 0.975))
 
-# Frecuentista: MCO asintótico
+# Frequentist: Asymptotic OLS
 fit_ols <- lm(y ~ x)
 sum_ols <- coef(summary(fit_ols))
 est_F1 <- sum_ols["x", "Estimate"]
@@ -619,7 +619,7 @@ se_F1  <- sum_ols["x", "Std. Error"]
 cv_F1  <- se_F1 / abs(est_F1)
 ic_F1  <- confint(fit_ols)["x", ]
 
-# Frecuentista: Bootstrap no paramétrico (pares)
+# Frequentist: Non-parametric bootstrap (pairs)
 set.seed(123)
 boot_b1 <- replicate(2000, {
   idx_b <- sample.int(n, size = n, replace = TRUE)
@@ -636,50 +636,50 @@ tab_comp <- rbind(
   c(est_F1, cv_F1, ic_F1[1], ic_F1[2]),
   c(est_F2, cv_F2, ic_F2[1], ic_F2[2])
 )
-colnames(tab_comp) <- c("Estimación", "CV", "L. Inf. 95%", "L. Sup. 95%")
-rownames(tab_comp) <- c("Bayesiana (Gibbs)", "Frec. MCO Asintótica", "Frec. Bootstrap No Par.")
+colnames(tab_comp) <- c("Estimate", "CV", "95% CI/Conf Lower", "95% CI/Conf Upper")
+rownames(tab_comp) <- c("Bayesian (Gibbs)", "Freq. Asymptotic OLS", "Freq. Non-Param. Bootstrap")
 
 knitr::kable(
   tab_comp, digits = 5, align = "c",
-  caption = "Comparación de inferencia sobre la pendiente (beta1) de log(Ingreso) vs. Tasa de alfabetización."
+  caption = "Comparison of inference on the slope (beta1) of log(Income) vs. Literacy rate."
 )
 ```
 
-Como es esperable bajo previas débilmente informativas y un tamaño de muestra muy grande ($n = `r format(n, big.mark = ",")`$), la estimación puntual bayesiana y su intervalo de credibilidad del 95% coinciden estrechamente con los resultados de MCO, mientras que el *bootstrap* no paramétrico refleja ligeramente mayor incertidumbre al no asumir homocedasticidad exacta.
+As expected under weakly informative priors and a very large sample size ($n = `r format(n, big.mark = ",", decimal.mark = ".")`$), the Bayesian point estimate and 95% credible interval closely match OLS, while the non-parametric bootstrap reflects slightly wider uncertainty by not assuming exact homoscedasticity.
 
-# Algoritmo general y fundamentos teóricos
+# General algorithm and theoretical foundations
 
-Dado un **estado actual** $\boldsymbol{\theta}^{(b)} = (\theta_1^{(b)}, \dots, \theta_k^{(b)})$, el muestreador de Gibbs genera un **nuevo estado** $\boldsymbol{\theta}^{(b+1)}$ actualizando secuencialmente cada componente o bloque a partir de su distribución condicional completa:
+Given a **current state** $\boldsymbol{\theta}^{(b)} = (\theta_1^{(b)}, \dots, \theta_k^{(b)})$, the Gibbs sampler generates a **new state** $\boldsymbol{\theta}^{(b+1)}$ by sequentially updating each component or block from its full conditional distribution:
 
-1. Muestrear $\theta_1^{(b+1)} \sim p(\theta_1 \mid \theta_2^{(b)}, \dots, \theta_k^{(b)}, \boldsymbol{y})$.
-2. Muestrear $\theta_2^{(b+1)} \sim p(\theta_2 \mid \theta_1^{(b+1)}, \theta_3^{(b)}, \dots, \theta_k^{(b)}, \boldsymbol{y})$.
+1. Sample $\theta_1^{(b+1)} \sim p(\theta_1 \mid \theta_2^{(b)}, \dots, \theta_k^{(b)}, \boldsymbol{y})$.
+2. Sample $\theta_2^{(b+1)} \sim p(\theta_2 \mid \theta_1^{(b+1)}, \theta_3^{(b)}, \dots, \theta_k^{(b)}, \boldsymbol{y})$.
 3. $\vdots$
-4. Muestrear $\theta_k^{(b+1)} \sim p(\theta_k \mid \theta_1^{(b+1)}, \dots, \theta_{k-1}^{(b+1)}, \boldsymbol{y})$.
+4. Sample $\theta_k^{(b+1)} \sim p(\theta_k \mid \theta_1^{(b+1)}, \dots, \theta_{k-1}^{(b+1)}, \boldsymbol{y})$.
 
-## Cadenas de Markov ergódicas y Teorema Ergódico
+## Ergodic Markov chains and Ergodic Theorem
 
-Un proceso estocástico $\{\theta_t \in S : t \in \{0, 1, \dots\}\}$ es una **cadena de Markov** si cumple la propiedad de pérdida de memoria:
+A stochastic process $\{\theta_t \in S : t \in \{0, 1, \dots\}\}$ is a **Markov chain** if it satisfies the memoryless property:
 $$
 \textsf{Pr}(\theta_{t+1} \in A \mid \theta_0, \dots, \theta_t) = \textsf{Pr}(\theta_{t+1} \in A \mid \theta_t), \qquad \forall A \subset S.
 $$
-Si además la cadena es **ergódica** (irreducible, aperiódica y recurrente positiva), converge hacia una **única distribución estacionaria** $\pi(\boldsymbol{\theta}) = p(\boldsymbol{\theta} \mid \boldsymbol{y}, \mathbf{X})$, independientemente del punto de partida $\boldsymbol{\theta}^{(0)}$. En virtud del **Teorema Ergódico**, para toda función integrable $g$ con $\textsf{E}_\pi |g(\boldsymbol{\theta})| < \infty$, se cumple con probabilidad 1:
+If the chain is also **ergodic** (irreducible, aperiodic, and positive recurrent), it converges to a **unique stationary distribution** $\pi(\boldsymbol{\theta}) = p(\boldsymbol{\theta} \mid \boldsymbol{y}, \mathbf{X})$, regardless of the starting point $\boldsymbol{\theta}^{(0)}$. By the **Ergodic Theorem**, for any integrable function $g$ with $\textsf{E}_\pi |g(\boldsymbol{\theta})| < \infty$, with probability 1:
 $$
 \frac{1}{B}\sum_{b=1}^B g(\boldsymbol{\theta}^{(b)}) \longrightarrow \textsf{E}[g(\boldsymbol{\theta}) \mid \boldsymbol{y}, \mathbf{X}] = \int_{\Theta} g(\boldsymbol{\theta})\, p(\boldsymbol{\theta} \mid \boldsymbol{y}, \mathbf{X})\,\textsf{d}\boldsymbol{\theta}
-\qquad \text{cuando } B \to \infty.
+\qquad \text{as } B \to \infty.
 $$
 
-# Diagnósticos de convergencia
+# Convergence diagnostics
 
-Aunque el muestreador de Gibbs converge asintóticamente a la distribución posterior, en la práctica **solo es posible detectar falta de convergencia** o una mezcla lenta debida a la autocorrelación. Evaluamos la simulación mediante el análisis de la serie de log-verosimilitud, la función de autocorrelación (ACF), el tamaño efectivo de muestra, el error estándar de Monte Carlo y el estadístico de Gelman-Rubin con el paquete `coda`.
+Although the Gibbs sampler converges asymptotically to the posterior distribution, in practice **we can only detect lack of convergence** or slow mixing due to autocorrelation. We evaluate simulation quality using the log-likelihood series, autocorrelation function (ACF), effective sample size, Monte Carlo standard error, and the Gelman-Rubin diagnostic via the `coda` package.
 
-## Serie de log-verosimilitud
+## Log-likelihood series
 
-La log-verosimilitud en cada iteración $b$ del modelo de regresión Normal es:
+The log-likelihood at iteration $b$ of the Normal linear regression model is:
 $$
 \ell(\boldsymbol{\beta}^{(b)}, \sigma^{2\,(b)}) = -\frac{n}{2}\log(2\pi \sigma^{2\,(b)}) - \frac{1}{2\sigma^{2\,(b)}}\text{SSE}(\boldsymbol{\beta}^{(b)}).
 $$
 
-```{r log-verosimilitud, fig.width=8, fig.height=4, fig.align='center'}
+```{r log-likelihood, fig.width=8, fig.height=4, fig.align='center'}
 ll <- numeric(B)
 for (i in 1:B) {
   b_i <- c(THETA$beta0[i], THETA$beta1[i])
@@ -690,16 +690,16 @@ for (i in 1:B) {
 
 par_dark(mfrow = c(1, 1), mar = c(2.75, 3.2, 1.5, 0.5), mgp = c(1.7, 0.7, 0))
 plot(ll, type = "p", pch = 16, col = adjustcolor("#A78BFA", 0.30), cex = 0.7,
-     xlab = "Iteración (post burn-in)", ylab = "Log-verosimilitud",
-     main = "Cadena de log-verosimilitud")
+     xlab = "Iteration (post burn-in)", ylab = "Log-likelihood",
+     main = "Log-likelihood chain")
 ```
 
-## Autocorrelación (ACF)
+## Autocorrelation (ACF)
 
-La función de autocorrelación en el rezago $t$ se define como:
+The autocorrelation function at lag $t$ is defined as:
 $$
 \operatorname{acf}_t(\theta) = \frac{\frac{1}{B-t}\sum_{b=1}^{B-t}\left(\theta^{(b)} - \bar{\theta}\right)\left(\theta^{(b+t)} - \bar{\theta}\right)}{\frac{1}{B-1}\sum_{b=1}^{B}\left(\theta^{(b)} - \bar{\theta}\right)^2},
-\qquad\text{donde}\qquad
+\qquad\text{where}\qquad
 \bar{\theta} = \frac{1}{B}\sum_{b=1}^B \theta^{(b)}.
 $$
 
@@ -707,54 +707,54 @@ $$
 par_dark(mfrow = c(1, 3), mar = c(3, 3.2, 2.5, 0.8), mgp = c(1.75, 0.75, 0))
 
 acf(THETA$beta0,  col = "#E2E8F0", ci.col = "#38BDF8",
-    main = expression("Autocorrelación de " ~ beta[0]))
+    main = expression("Autocorrelation of " ~ beta[0]))
 acf(THETA$beta1,  col = "#E2E8F0", ci.col = "#38BDF8",
-    main = expression("Autocorrelación de " ~ beta[1]))
+    main = expression("Autocorrelation of " ~ beta[1]))
 acf(THETA$sigma2, col = "#E2E8F0", ci.col = "#38BDF8",
-    main = expression("Autocorrelación de " ~ sigma^2))
+    main = expression("Autocorrelation of " ~ sigma^2))
 ```
 
-Como se observa en los correlogramas, para los tres parámetros la autocorrelación decae prácticamente a cero desde el rezago $t = 1$ (dentro de las bandas de significancia), gracias a la actualización en bloque de $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top$.
+As shown in the correlograms, autocorrelation drops virtually to zero by lag $t = 1$ (well within the significance bands) for all three parameters, thanks to block updating of $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top$.
 
-## Tamaño efectivo de muestra
+## Effective sample size
 
-El **tamaño efectivo de muestra** ($n_{\text{eff}}$) representa el número de extracciones independientes equivalentes contenidas en la cadena correlacionada:
+The **effective sample size** ($n_{\text{eff}}$) represents the equivalent number of independent draws contained in the correlated chain:
 $$
 n_{\text{eff}}(\theta) = \frac{B}{1 + 2\sum_{t=1}^\infty \operatorname{acf}_t(\theta)},
 $$
-donde en la práctica la suma se trunca cuando dos términos consecutivos cumplen $\operatorname{acf}_{t-1} + \operatorname{acf}_t < 0$.
+where in practice the sum is truncated when two consecutive terms satisfy $\operatorname{acf}_{t-1} + \operatorname{acf}_t < 0$.
 
 ```{r neff}
 neff <- coda::effectiveSize(THETA)
 round(neff, 0)
 ```
 
-## Error estándar de Monte Carlo
+## Monte Carlo standard error
 
-El **error estándar de Monte Carlo** (EMC) cuantifica la incertidumbre numérica de la media muestral debida al número finito de iteraciones:
+The **Monte Carlo standard error** (MCSE) quantifies numerical uncertainty in the sample mean due to finite simulation length:
 $$
-\textsf{EMC}(\hat{\theta}) = \frac{\textsf{DE}(\hat{\theta})}{\sqrt{n_{\text{eff}}(\theta)}},
-\qquad\text{y}\qquad
-\textsf{CVMC}(\hat{\theta}) = 100 \times \frac{\textsf{EMC}(\hat{\theta})}{|\hat{\theta}|}\,(\%),
+\textsf{MCSE}(\hat{\theta}) = \frac{\textsf{SD}(\hat{\theta})}{\sqrt{n_{\text{eff}}(\theta)}},
+\qquad\text{and}\qquad
+\textsf{MCCV}(\hat{\theta}) = 100 \times \frac{\textsf{MCSE}(\hat{\theta})}{|\hat{\theta}|}\,(\%),
 $$
-donde $\textsf{DE}(\hat{\theta}) = \sqrt{\frac{1}{B-1}\sum_{b=1}^B (\theta^{(b)} - \hat{\theta})^2}$.
+where $\textsf{SD}(\hat{\theta}) = \sqrt{\frac{1}{B-1}\sum_{b=1}^B (\theta^{(b)} - \hat{\theta})^2}$.
 
-```{r emc}
-EMC <- apply(X = THETA, MARGIN = 2, FUN = sd) / sqrt(neff)
-CVMC <- 100 * EMC / abs(colMeans(THETA))
+```{r mcse}
+MCSE <- apply(X = THETA, MARGIN = 2, FUN = sd) / sqrt(neff)
+MCCV <- 100 * MCSE / abs(colMeans(THETA))
 
 tab_diag <- rbind(
   "n_eff"    = round(neff, 1),
-  "EMC"      = round(EMC, 6),
-  "CVMC (%)" = round(CVMC, 4)
+  "MCSE"     = round(MCSE, 6),
+  "MCCV (%)" = round(MCCV, 4)
 )
 knitr::kable(tab_diag, align = "c",
-             caption = "Tamaño efectivo de muestra y error estándar de Monte Carlo.")
+             caption = "Effective sample size and Monte Carlo standard error.")
 ```
 
-## Prueba de Gelman-Rubin
+## Gelman-Rubin test
 
-La **prueba de Gelman-Rubin** evalúa la convergencia comparando la varianza dentro de cada una de $M$ cadenas paralelas (de longitud $B$) con la varianza entre las medias de las cadenas:
+The **Gelman-Rubin test** evaluates convergence by comparing the within-chain variance across $M$ parallel chains (of length $B$) against the between-chain variance:
 $$
 \textsf{W} = \frac{1}{M}\sum_{m=1}^{M} s_m^2,
 \qquad
@@ -765,17 +765,17 @@ $$
 \qquad
 \bar{\theta} = \frac{1}{M}\sum_{m=1}^{M} \bar{\theta}_m.
 $$
-A partir de estas cantidades se construye el estimador de la varianza marginal total:
+From these quantities, the total marginal variance estimator is:
 $$
 \hat{\sigma}^2 = \frac{B-1}{B}\,\textsf{W} + \frac{1}{B}\,\textsf{B},
 $$
-y el **factor de reducción de escala potencial** (estadístico de Gelman-Rubin):
+and the **potential scale reduction factor** (Gelman-Rubin statistic) is defined as:
 $$
 \hat{R} = \sqrt{\frac{\hat{\sigma}^2}{\textsf{W}}}.
 $$
-Valores de $\hat{R} \approx 1$ (y típicamente $\hat{R} < 1.1$, o más estrictamente $< 1.01$) son consistentes con la convergencia de las cadenas hacia la misma distribución estacionaria.
+Values of $\hat{R} \approx 1$ (typically $\hat{R} < 1.1$, or more strictly $< 1.01$) are consistent with convergence of the chains to the same stationary distribution.
 
-Definimos una función reutilizable `gibbs_reg_sampler()` y ejecutamos $M = 3$ cadenas independientes con valores iniciales dispersos para $\sigma^{2\,(0)}$:
+We define a reusable function `gibbs_reg_sampler()` and run $M = 3$ independent chains with overdispersed initial values for $\sigma^{2\,(0)}$:
 
 ```{r gelman-rubin}
 gibbs_reg_sampler <- function(y, X, B, burn, mu0, Sigma0, nu0, s20,
@@ -788,7 +788,7 @@ gibbs_reg_sampler <- function(y, X, B, burn, mu0, Sigma0, nu0, s20,
   Sigma0_inv_mu0 <- Sigma0_inv %*% mu0
   nun <- nu0 + n
 
-  # Inicialización de sigma^2
+  # Initialization of sigma^2
   if (is.null(sig2_init)) {
     sig2 <- 1 / rgamma(1, shape = nu0 / 2, rate = nu0 * s20 / 2)
   } else {
@@ -810,7 +810,7 @@ gibbs_reg_sampler <- function(y, X, B, burn, mu0, Sigma0, nu0, s20,
     THETA[b, ] <- c(beta[1], beta[2], sig2)
 
     if (verbose && (b %% floor(B_tot / 10) == 0)) {
-      cat(sprintf("%.0f%% completado...\n", 100 * b / B_tot))
+      cat(sprintf("%.0f%% completed...\n", 100 * b / B_tot))
     }
   }
 
@@ -820,52 +820,54 @@ gibbs_reg_sampler <- function(y, X, B, burn, mu0, Sigma0, nu0, s20,
   return(THETA)
 }
 
-# Ejecutar 3 cadenas con puntos iniciales sobredispersos
+# Run 3 chains with overdispersed starting values
 set.seed(123)
-cadena_1 <- gibbs_reg_sampler(y, X, B, burn, mu0, Sigma0, nu0, s20, sig2_init = 0.05, verbose = FALSE)
-cadena_2 <- gibbs_reg_sampler(y, X, B, burn, mu0, Sigma0, nu0, s20, sig2_init = 1.00, verbose = FALSE)
-cadena_3 <- gibbs_reg_sampler(y, X, B, burn, mu0, Sigma0, nu0, s20, sig2_init = 20.0, verbose = FALSE)
+chain_1 <- gibbs_reg_sampler(y, X, B, burn, mu0, Sigma0, nu0, s20, sig2_init = 0.05, verbose = FALSE)
+chain_2 <- gibbs_reg_sampler(y, X, B, burn, mu0, Sigma0, nu0, s20, sig2_init = 1.00, verbose = FALSE)
+chain_3 <- gibbs_reg_sampler(y, X, B, burn, mu0, Sigma0, nu0, s20, sig2_init = 20.0, verbose = FALSE)
 
-# Objeto mcmc.list de coda
+# coda mcmc.list object
 chains_mcmc <- coda::mcmc.list(
-  coda::mcmc(data = cadena_1, start = 1, end = B, thin = 1),
-  coda::mcmc(data = cadena_2, start = 1, end = B, thin = 1),
-  coda::mcmc(data = cadena_3, start = 1, end = B, thin = 1)
+  coda::mcmc(data = chain_1, start = 1, end = B, thin = 1),
+  coda::mcmc(data = chain_2, start = 1, end = B, thin = 1),
+  coda::mcmc(data = chain_3, start = 1, end = B, thin = 1)
 )
 
-# Estadístico de Gelman-Rubin (univariado y multivariado)
+# Gelman-Rubin diagnostic (univariate and multivariate)
 gr_diag <- coda::gelman.diag(chains_mcmc)
 gr_diag$psrf
-cat("MPSRF multivariado:", round(gr_diag$mpsrf, 5), "\n")
+cat("Multivariate PSRF (MPSRF):", round(gr_diag$mpsrf, 5), "\n")
 ```
 
 ```{r gelman-plot, fig.width=10, fig.height=4.5, fig.align='center'}
 par_dark(mfrow = c(1, 3), mar = c(3, 3.2, 2.2, 0.8), mgp = c(1.8, 0.7, 0))
 coda::gelman.plot(chains_mcmc, autoburnin = FALSE, auto.layout = FALSE,
-                  col = c("#E2E8F0", "#F87171"))
+                  col = c("#E2E8F0", "#F87171"),
+                  xlab = "Last iteration in chain",
+                  ylab = "Shrink factor")
 ```
 
-## Otros diagnósticos en `coda`
+## Other diagnostics in `coda`
 
-Complementamos el análisis con las pruebas adicionales disponibles en `coda`:
+We complement the convergence assessment with the additional diagnostics available in `coda`:
 
-- `heidel.diag()`: Prueba estacionariedad (Cramér-von Mises) y verifica el ancho medio relativo de los intervalos.
-- `geweke.diag()`: Compara las medias del primer 10% y el último 50% de la cadena mediante un estadístico $Z$.
-- `raftery.diag()`: Estima el número mínimo de iteraciones necesarias para cuantiles con precisión dada.
+- `heidel.diag()`: Tests stationarity (Cramér-von Mises) and checks the relative half-width of confidence intervals.
+- `geweke.diag()`: Compares the means of the first 10% and last 50% of the chain via a $Z$-score.
+- `raftery.diag()`: Estimates the minimum number of iterations needed to estimate quantiles with specified accuracy.
 
-```{r otros-diagnosticos}
+```{r other-diagnostics}
 coda::heidel.diag(chains_mcmc[[1]])
 coda::geweke.diag(chains_mcmc[[1]])
 coda::raftery.diag(chains_mcmc[[1]])
 ```
 
-# Conclusiones
+# Conclusions
 
-1. **Modelo adecuado:** Para relacionar dos variables continuas del Censo 2022 (`log(Ingreso)` y `Tasa de alfabetización`), la extensión natural del modelo Normal–Gamma Inverso semi-conjugado de `07-muestreador_de_Gibbs.Rmd` es la **regresión lineal bayesiana Normal–Gamma Inverso con previas independientes**, manteniendo exactamente el mismo principio de condicionales completas analíticas dentro de un muestreador de Gibbs.
-2. **Relación estadística:** Sobre $n = `r format(n, big.mark = ",")`$ sectores censales válidos de la RMSPO, existe una asociación positiva robusta entre alfabetización e ingreso promedio ($\hat{\beta}_1 = `r round(beta1_mean, 4)`$, IC 95%: $[`r round(beta1_ci[1], 4)`, \, `r round(beta1_ci[2], 4)`]$), lo que equivale a un aumento esperado cercano al `r round(100 * (exp(beta1_mean) - 1), 2)`% en el ingreso nominal promedio por cada punto porcentual adicional en la tasa de alfabetización.
-3. **Convergencia de la simulación:** El muestreo en bloque de $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top$ elimina la autocorrelación inducida por la colinealidad entre intercepto y pendiente, logrando correlogramas (ACF) cercanos a cero desde el primer rezago, tamaños efectivos de muestra $n_{\text{eff}} \approx B$, errores de Monte Carlo despreciables ($\text{CVMC} < 0.01\%$) y factores de Gelman-Rubin $\hat{R} \approx 1.000$.
+1. **Model selection:** To relate two continuous variables from the 2022 Census (`log(Income)` and `Literacy rate`), the natural extension of the semi-conjugate Normal–Inverse-Gamma model from `07-muestreador_de_Gibbs.Rmd` is **Bayesian linear regression under a semi-conjugate Normal–Inverse-Gamma prior**, preserving exact analytical full conditionals inside a Gibbs sampler.
+2. **Statistical relationship:** Across $n = `r format(n, big.mark = ",", decimal.mark = ".")`$ valid census tracts in RMSPO, there is a strong positive association between literacy and average income ($\hat{\beta}_1 = `r round(beta1_mean, 4)`$, 95% CI: $[`r round(beta1_ci[1], 4)`, \, `r round(beta1_ci[2], 4)`]$), corresponding to an expected increase of approximately `r round(100 * (exp(beta1_mean) - 1), 2)`% in mean nominal income per additional percentage point in literacy rate.
+3. **Simulation convergence:** Block sampling $\boldsymbol{\beta} = (\beta_0, \beta_1)^\top$ eliminates autocorrelation caused by collinearity between intercept and slope, yielding near-zero ACF from lag 1 onward, effective sample sizes $n_{\text{eff}} \approx B$, negligible Monte Carlo error ($\text{MCCV} < 0.02\%$), and Gelman-Rubin statistics $\hat{R} \approx 1.000$.
 
-# Referencias {.unnumbered}
+# References {.unnumbered}
 
 - Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). ***Bayesian Data Analysis*** (3rd ed.). Chapman & Hall/CRC.
 - Hoff, P. D. (2009). ***A First Course in Bayesian Statistical Methods***. Springer New York.
