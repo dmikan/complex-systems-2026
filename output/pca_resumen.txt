@@ -47,3 +47,33 @@ Top 8 variables by loading magnitude in PC3:
     V05008 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com via pavimentada - Não declarado - Domicílio em setor escolhido para aplicação do entorno
     V05034 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com arborização - Saltado - Domicílio em setor escolhido para aplicação do entorno
     V05005 (+0.3193): Domicílios particulares permanentes ocupados - Domicílios em face com circulação da via - Saltado - Domicílio em setor escolhido para aplicação do entorno
+
+=== Proposed PCA-80 Structural Index (First 37 PCs, 80.42% Variance) ===
+Selected top variables: 20
+Cumulative importance share of top 20 variables: 20.24%
+Mean communality (h^2) of top 20 variables: 0.9884
+Correlation between PCA-80 Index and PC1: 0.9901
+Urban tracts (n=45,014) median z-index: -0.065
+Rural tracts (n=961) median z-index: -1.434
+
+Top 20 variables and normalized index weights:
+   1.   v0001 | w=0.0517 | h2_37=0.9955 | share=1.05% | Total de pessoas
+   2.  V01006 | w=0.0517 | h2_37=0.9955 | share=1.05% | Quantidade de moradores
+   3.  V00070 | w=0.0516 | h2_37=0.9955 | share=1.05% | Domicílios Particulares Permanentes Ocupados, Quantidade de moradores
+   4.  V00005 | w=0.0516 | h2_37=0.9955 | share=1.05% | Domicílios Particulares Permanentes Ocupados, Quantidade de moradores
+   5.  V01008 | w=0.0513 | h2_37=0.9890 | share=1.04% | Sexo feminino
+   6.  V00011 | w=0.0512 | h2_37=0.9891 | share=1.04% | Domicílios Particulares Permanentes Ocupados, Pessoas de sexo masculino no domicílio
+   7.  V00014 | w=0.0512 | h2_37=0.9895 | share=1.04% | Domicílios Particulares Permanentes Ocupados, Pessoas de sexo feminino no domicílio
+   8.  V01007 | w=0.0511 | h2_37=0.9890 | share=1.03% | Sexo masculino
+   9.  V00900 | w=0.0505 | h2_37=0.9928 | share=1.02% | 15 anos ou mais, Morador sabe ler e escrever
+  10.  V01042 | w=0.0499 | h2_37=0.9944 | share=1.01% | Pessoa responsável pelo domicílio
+  11.   v0007 | w=0.0499 | h2_37=0.9944 | share=1.01% | Total de Domicílios Particulares Ocupados (DPPO + DPIO)
+  12.  V00004 | w=0.0498 | h2_37=0.9944 | share=1.01% | Domicílios Particulares Permanentes Ocupados
+  13.  V00001 | w=0.0498 | h2_37=0.9944 | share=1.01% | Domicílios Particulares Permanentes Ocupados
+  14.  V06001 | w=0.0498 | h2_37=0.9943 | share=1.01% | Pessoas responsáveis em domicílios particulares permanentes ocupados
+  15.  V00494 | w=0.0498 | h2_37=0.9942 | share=1.01% | Domicílios Particulares Permanentes Ocupados, Com banheiro de uso exclusivo com chuveiro e vaso sanitário
+  16.  V00199 | w=0.0495 | h2_37=0.9922 | share=1.00% | Domicílios Particulares Permanentes Ocupados, Água chega encanada até dentro da casa, apartamento ou habitação
+  17.  V01210 | w=0.0480 | h2_37=0.9745 | share=0.97% | Espécie de unidade doméstica é nuclear
+  18.  V00111 | w=0.0476 | h2_37=0.9793 | share=0.96% | Domicílios Particulares Permanentes Ocupados, Utiliza rede geral de distribuição
+  19.  V05000 | w=0.0474 | h2_37=0.9541 | share=0.96% | Domicílios particulares permanentes ocupados - Domicílio em setor escolhido para aplicação do entorno
+  20.  V01043 | w=0.0467 | h2_37=0.9700 | share=0.95% | Relação de parentesco ou de convivência com a pessoa responsável pelo domicílio é cônjuge ou companheiro(a) de sexo diferente

@@ -104,7 +104,7 @@ def prepare_numeric_matrix(
 
 def run_pca_pipeline(
     num_df: pd.DataFrame,
-) -> tuple[PCA, np.ndarray, pd.DataFrame]:
+) -> tuple[PCA, np.ndarray, np.ndarray, pd.DataFrame]:
     """Impute missing values (median), standardize (z-score), and fit full PCA."""
     imputer = SimpleImputer(strategy="median")
     X_imputed = imputer.fit_transform(num_df.to_numpy(dtype=np.float64))
@@ -139,7 +139,7 @@ def run_pca_pipeline(
         f"PC3={variance_df.loc[2, 'variance_pct']:.2f}% | "
         f"80%={k80} PCs, 90%={k90} PCs, 95%={k95} PCs, Kaiser(λ≥1)={kaiser} PCs"
     )
-    return pca, scores, variance_df
+    return pca, X_scaled, scores, variance_df
 
 
 def plot_explained_variance(variance_df: pd.DataFrame, out_path: Path) -> None:
@@ -376,14 +376,252 @@ def save_tables_and_summary(
 
     summary_path = output_dir / "pca_resumen.txt"
     summary_path.write_text("\n".join(summary_lines), encoding="utf-8")
-    print(f"[5/5] Tables and summary exported to: {output_dir.resolve()}")
+    print(f"[5/6] Tables and summary exported to: {output_dir.resolve()}")
+
+
+def compute_pca80_index(
+    pca: PCA,
+    X_scaled: np.ndarray,
+    scores: np.ndarray,
+    feature_names: list[str],
+    var_descriptions: dict[str, str],
+    meta_df: pd.DataFrame,
+    variance_df: pd.DataFrame,
+    output_dir: Path,
+    variance_tol: float = 0.80,
+    top_m: int = 20,
+) -> tuple[pd.DataFrame, pd.DataFrame, int, float]:
+    """Build a composite index from the variables driving variability in the 80%-variance PCs."""
+    k80 = int(np.searchsorted(variance_df["cumulative_ratio"], variance_tol) + 1)
+    var_80_pct = float(variance_df.loc[k80 - 1, "cumulative_pct"])
+
+    # W_k: (p, k80) loadings of the first k80 principal components; lam_k: eigenvalues
+    W_k = pca.components_[:k80].T
+    lam_k = pca.explained_variance_[:k80]
+
+    # Communality h_j^2 in the k80-PC subspace: sum_{m=1}^{k80} lambda_m * w_{jm}^2 in [0, 1]
+    communality_k80 = (W_k ** 2) @ lam_k
+    # Variance-weighted importance V_j = sum_{m=1}^{k80} lambda_m^2 * w_{jm}^2
+    var_importance_k80 = (W_k ** 2) @ (lam_k ** 2)
+    importance_share_pct = 100.0 * var_importance_k80 / np.sum(var_importance_k80)
+
+    # Dominant sign aligned with PC1 (or dominant component if needed)
+    pc1_loadings = pca.components_[0]
+    pc2_loadings = pca.components_[1]
+    sign_orient = np.where(pc1_loadings >= 0, 1.0, -1.0)
+
+    var_rank_df = pd.DataFrame(
+        {
+            "variable": feature_names,
+            "description": [var_descriptions.get(v, "") for v in feature_names],
+            "communality_37pcs": communality_k80,
+            "variance_importance_37pcs": var_importance_k80,
+            "importance_share_pct": importance_share_pct,
+            "PC1_loading": pc1_loadings,
+            "PC2_loading": pc2_loadings,
+            "orientation_sign": sign_orient,
+        }
+    ).sort_values("variance_importance_37pcs", ascending=False).reset_index(drop=True)
+
+    var_rank_df.insert(0, "rank", np.arange(1, len(var_rank_df) + 1))
+    var_rank_df["cumulative_share_pct"] = var_rank_df["importance_share_pct"].cumsum()
+    var_rank_df["selected_top20"] = var_rank_df["rank"] <= top_m
+
+    # Normalized weights across the selected top_m variables
+    top_mask = var_rank_df["selected_top20"].to_numpy()
+    raw_weights = np.where(top_mask, var_rank_df["variance_importance_37pcs"].to_numpy(), 0.0)
+    norm_weights = raw_weights / raw_weights.sum()
+    var_rank_df["index_weight"] = norm_weights
+
+    # Map weights back to original column order to compute tract-level index
+    weight_map = dict(zip(var_rank_df["variable"], var_rank_df["index_weight"]))
+    orient_map = dict(zip(var_rank_df["variable"], var_rank_df["orientation_sign"]))
+    w_vec = np.array([weight_map[v] * orient_map[v] for v in feature_names], dtype=np.float64)
+
+    index_raw = X_scaled @ w_vec
+    index_z = (index_raw - index_raw.mean()) / index_raw.std(ddof=0)
+    index_0_100 = 100.0 * (index_raw - index_raw.min()) / (index_raw.max() - index_raw.min())
+
+    tract_index_df = pd.DataFrame(
+        {
+            "CD_SETOR": meta_df["CD_SETOR"].astype(str).to_numpy(),
+            "NM_MUN": meta_df["NM_MUN"].astype(str).to_numpy(),
+            "SITUACAO": meta_df["SITUACAO"].fillna("Missing").astype(str).to_numpy(),
+            "PC1": scores[:, 0],
+            "PC2": scores[:, 1],
+            "pca80_index_raw": index_raw,
+            "pca80_index_z": index_z,
+            "pca80_index_0_100": index_0_100,
+        }
+    )
+
+    var_rank_df.to_csv(output_dir / "pca_indice_variables_top.csv", index=False, encoding="utf-8-sig")
+    tract_index_df.to_csv(output_dir / "pca_indice_sectores.csv", index=False, encoding="utf-8-sig")
+
+    corr_pc1 = float(np.corrcoef(index_z, scores[:, 0])[0, 1])
+    urb_mask = tract_index_df["SITUACAO"] == "Urbana"
+    rur_mask = tract_index_df["SITUACAO"] == "Rural"
+
+    summary_extra = [
+        "",
+        f"=== Proposed PCA-80 Structural Index (First {k80} PCs, {var_80_pct:.2f}% Variance) ===",
+        f"Selected top variables: {top_m}",
+        f"Cumulative importance share of top {top_m} variables: {var_rank_df.loc[top_m - 1, 'cumulative_share_pct']:.2f}%",
+        f"Mean communality (h^2) of top {top_m} variables: {var_rank_df.loc[:top_m - 1, 'communality_37pcs'].mean():.4f}",
+        f"Correlation between PCA-80 Index and PC1: {corr_pc1:.4f}",
+        f"Urban tracts (n={urb_mask.sum():,}) median z-index: {tract_index_df.loc[urb_mask, 'pca80_index_z'].median():+.3f}",
+        f"Rural tracts (n={rur_mask.sum():,}) median z-index: {tract_index_df.loc[rur_mask, 'pca80_index_z'].median():+.3f}",
+        "",
+        f"Top {top_m} variables and normalized index weights:",
+    ]
+    for _, row in var_rank_df.head(top_m).iterrows():
+        summary_extra.append(
+            f"  {int(row['rank']):>2d}. {row['variable']:>7s} | w={row['index_weight']:.4f} | "
+            f"h2_37={row['communality_37pcs']:.4f} | share={row['importance_share_pct']:.2f}% | {row['description']}"
+        )
+
+    summary_path = output_dir / "pca_resumen.txt"
+    existing_txt = summary_path.read_text(encoding="utf-8")
+    summary_path.write_text(existing_txt + "\n".join(summary_extra) + "\n", encoding="utf-8")
+
+    print(
+        f"[6/6] PCA-80 Index computed (K={k80} PCs, {var_80_pct:.2f}% var, "
+        f"r(Index, PC1)={corr_pc1:.4f}) and exported."
+    )
+    return var_rank_df, tract_index_df, k80, var_80_pct
+
+
+def plot_pca80_index(
+    var_rank_df: pd.DataFrame,
+    tract_index_df: pd.DataFrame,
+    variance_df: pd.DataFrame,
+    k80: int,
+    var_80_pct: float,
+    out_path: Path,
+) -> None:
+    """Plot variable importance, communality, and tract distribution of the PCA-80 Index."""
+    plt.rcParams.update(
+        {
+            "font.size": 9.5,
+            "axes.titlesize": 11.5,
+            "axes.titleweight": "bold",
+            "axes.labelsize": 9.5,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+        }
+    )
+
+    fig, axes = plt.subplots(2, 2, figsize=(16, 10.5), dpi=200)
+    fig.patch.set_facecolor("white")
+    ax1, ax2, ax3, ax4 = axes.ravel()
+
+    # Panel A: Top 20 variables driving 80%-variance subspace
+    top20 = var_rank_df.head(20).iloc[::-1]
+    y_pos = np.arange(len(top20))
+    labels = [
+        f"{v} — {d[:36]}..." if len(d) > 36 else f"{v} — {d}"
+        for v, d in zip(top20["variable"], top20["description"])
+    ]
+    bars = ax1.barh(
+        y_pos,
+        top20["index_weight"].to_numpy() * 100.0,
+        color="#2B6CB0",
+        alpha=0.88,
+        edgecolor="#1A365D",
+        linewidth=0.5,
+    )
+    ax1.set_yticks(y_pos)
+    ax1.set_yticklabels(labels, fontsize=7.5)
+    ax1.set_xlabel("Normalized Index Weight (%)")
+    ax1.set_title(f"A. Top 20 Variables Explaining {var_80_pct:.1f}% PCA Variance (K = {k80} PCs)")
+    ax1.set_xlim(0, max(top20["index_weight"] * 100.0) * 1.24)
+    ax1.grid(axis="x", linestyle="--", alpha=0.35)
+
+    for bar, h2_val in zip(bars, top20["communality_37pcs"]):
+        ax1.text(
+            bar.get_width() + 0.08,
+            bar.get_y() + bar.get_height() / 2,
+            f"h²={h2_val:.3f}",
+            va="center",
+            ha="left",
+            fontsize=7,
+            color="#1A365D",
+        )
+
+    # Panel B: Distribution of 37-PC Communalities across all 233 variables
+    h2_all = var_rank_df["communality_37pcs"].to_numpy()
+    h2_top = var_rank_df.loc[var_rank_df["selected_top20"], "communality_37pcs"].to_numpy()
+    bins_h2 = np.linspace(0, 1.0, 26)
+    ax2.hist(h2_all, bins=bins_h2, color="#A0AEC0", alpha=0.8, edgecolor="white", label="All 233 variables")
+    ax2.hist(h2_top, bins=bins_h2, color="#2B6CB0", alpha=0.9, edgecolor="white", label="Selected Top 20")
+    ax2.axvline(h2_all.mean(), color="#DD6B20", linestyle="--", linewidth=1.8,
+                label=f"Mean h² = {h2_all.mean():.3f} ({var_80_pct:.1f}%)")
+    ax2.set_xlabel(f"Communality in First {k80} PCs (h²)")
+    ax2.set_ylabel("Number of Variables")
+    ax2.set_title("B. Variable Variance Captured by the 80% Subspace")
+    ax2.legend(frameon=True, facecolor="white", loc="upper left")
+    ax2.grid(axis="y", linestyle="--", alpha=0.35)
+
+    # Panel C: Distribution of PCA-80 Index (z-score) by Urban vs Rural
+    urb = tract_index_df.loc[tract_index_df["SITUACAO"] == "Urbana", "pca80_index_z"].to_numpy()
+    rur = tract_index_df.loc[tract_index_df["SITUACAO"] == "Rural", "pca80_index_z"].to_numpy()
+    q_low, q_high = np.quantile(tract_index_df["pca80_index_z"], [0.005, 0.995])
+    bins_idx = np.linspace(q_low, q_high, 45)
+    ax3.hist(np.clip(urb, q_low, q_high), bins=bins_idx, density=True,
+             color="#2B6CB0", alpha=0.55, edgecolor="none",
+             label=f"Urban (n={len(urb):,}, med={np.median(urb):+.2f})")
+    ax3.hist(np.clip(rur, q_low, q_high), bins=bins_idx, density=True,
+             color="#38A169", alpha=0.60, edgecolor="none",
+             label=f"Rural (n={len(rur):,}, med={np.median(rur):+.2f})")
+    ax3.axvline(np.median(urb), color="#1A365D", linestyle="--", linewidth=1.5)
+    ax3.axvline(np.median(rur), color="#22543D", linestyle="--", linewidth=1.5)
+    ax3.set_xlabel("PCA-80 Structural Index (standardized z-score)")
+    ax3.set_ylabel("Density")
+    ax3.set_title("C. Distribution of the Proposed PCA-80 Index (Urban vs. Rural)")
+    ax3.legend(frameon=True, facecolor="white", loc="upper right")
+    ax3.grid(True, linestyle="--", alpha=0.3)
+
+    # Panel D: PC1 vs PC2 colored by PCA-80 Index
+    z_vals = tract_index_df["pca80_index_z"].to_numpy()
+    v_min, v_max = np.quantile(z_vals, [0.02, 0.98])
+    sc = ax4.scatter(
+        tract_index_df["PC1"].to_numpy(),
+        tract_index_df["PC2"].to_numpy(),
+        c=np.clip(z_vals, v_min, v_max),
+        cmap="viridis",
+        s=5,
+        alpha=0.45,
+        edgecolors="none",
+    )
+    cbar = fig.colorbar(sc, ax=ax4, pad=0.02)
+    cbar.set_label("PCA-80 Index (z-score, 2%–98% scale)")
+    pc1_pct = variance_df.loc[0, "variance_pct"]
+    pc2_pct = variance_df.loc[1, "variance_pct"]
+    corr_pc1 = float(np.corrcoef(z_vals, tract_index_df["PC1"].to_numpy())[0, 1])
+    ax4.axhline(0, color="#CBD5E0", linewidth=0.8, linestyle="--")
+    ax4.axvline(0, color="#CBD5E0", linewidth=0.8, linestyle="--")
+    ax4.set_xlabel(f"PC1 ({pc1_pct:.2f}% variance)")
+    ax4.set_ylabel(f"PC2 ({pc2_pct:.2f}% variance)")
+    ax4.set_title(f"D. Census Tracts in PC1–PC2 Colored by PCA-80 Index (r = {corr_pc1:.3f})")
+    ax4.grid(True, linestyle="--", alpha=0.3)
+
+    fig.suptitle(
+        f"Proposed PCA-80 Structural Index — Top 20 Variables from First {k80} PCs ({var_80_pct:.2f}% Variance)",
+        fontsize=14,
+        fontweight="bold",
+        y=0.985,
+    )
+    plt.tight_layout(rect=[0, 0, 1, 0.955])
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+    print(f"[6/6] PCA-80 Index plot saved to: {out_path}")
 
 
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     df, var_descriptions = load_workbook_sheets(INPUT_XLSX)
     num_df, meta_df = prepare_numeric_matrix(df)
-    pca, scores, variance_df = run_pca_pipeline(num_df)
+    pca, X_scaled, scores, variance_df = run_pca_pipeline(num_df)
 
     plot_explained_variance(variance_df, OUTPUT_DIR / "pca_varianza_explicada.png")
     plot_pc1_pc2_projection(scores, meta_df, variance_df, OUTPUT_DIR / "pca_pc1_pc2_proyeccion.png")
@@ -394,6 +632,26 @@ def main() -> None:
         variance_df=variance_df,
         n_rows=num_df.shape[0],
         output_dir=OUTPUT_DIR,
+    )
+    var_rank_df, tract_index_df, k80, var_80_pct = compute_pca80_index(
+        pca=pca,
+        X_scaled=X_scaled,
+        scores=scores,
+        feature_names=list(num_df.columns),
+        var_descriptions=var_descriptions,
+        meta_df=meta_df,
+        variance_df=variance_df,
+        output_dir=OUTPUT_DIR,
+        variance_tol=0.80,
+        top_m=20,
+    )
+    plot_pca80_index(
+        var_rank_df=var_rank_df,
+        tract_index_df=tract_index_df,
+        variance_df=variance_df,
+        k80=k80,
+        var_80_pct=var_80_pct,
+        out_path=OUTPUT_DIR / "pca_indice_80pct.png",
     )
 
 
